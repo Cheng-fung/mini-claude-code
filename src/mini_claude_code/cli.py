@@ -1,6 +1,17 @@
 """
 职责：交互式命令行
 """
+
+try:
+    import readline
+
+    readline.parse_and_bind("set bind-tty-special-chars off")
+    readline.parse_and_bind("set input-meta on")
+    readline.parse_and_bind("set output-meta on")
+    readline.parse_and_bind("set convert-meta off")
+except ImportError:
+    pass
+
 from mini_claude_code.loop import agent_loop
 
 
@@ -8,8 +19,8 @@ def main():
     history: list = []
     while True:
         try:
-            user_input = input("\033[36ms01 >> \033[0m")
-        except (EOFError, KeyboardInterrupt):
+            user_input = input("\033[36mmini-cc >> \033[0m")
+        except EOFError, KeyboardInterrupt:
             break
 
         if not user_input.strip():
@@ -20,6 +31,14 @@ def main():
 
         history.append({"role": "user", "content": user_input})
         agent_loop(history)
-        for block in history[-1]["content"]:
-            if block.type == "text":
-                print(block.text)
+
+        response_content = history[-1]["content"]
+
+        if isinstance(response_content, list):
+            for block in response_content:
+                if getattr(block, "type", None) == "text":
+                    print(block.text)
+        elif isinstance(response_content, str):
+            print(response_content)
+
+        print()

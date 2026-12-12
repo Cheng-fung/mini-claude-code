@@ -1,7 +1,10 @@
 """
 职责：提供系统提示词
 """
+
 import os
+
+from mini_claude_code.config import WORKDIR
 
 ENVIRONMENT_PROMPT = (
     "Windows: the bash tool runs through cmd.exe; use cmd.exe syntax, not Unix "
@@ -13,6 +16,6 @@ ENVIRONMENT_PROMPT = (
 
 def get_system_prompt() -> str:
     return (
-        f"当前工作目录:{os.getcwd()}, Environment: {ENVIRONMENT_PROMPT}. "
-        "Use bash to solve tasks. Act, don't explain."
+        f"当前工作目录:{WORKDIR}, Environment: {ENVIRONMENT_PROMPT}. "
+        "Use tools to solve tasks. Act, don't explain."
     )
