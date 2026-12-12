@@ -1,3 +1,3 @@
-from mini_claude_code.safety.permissions import check_permission
+from mini_claude_code.safety.hooks import HookEvent, register_hook, trigger_hooks
 
-__all__ = ["check_permission"]
+__all__ = ["HookEvent", "register_hook", "trigger_hooks"]

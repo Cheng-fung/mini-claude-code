@@ -2,8 +2,6 @@ from collections.abc import Callable
 from enum import StrEnum
 from typing import Any, TypedDict
 
-from anthropic.types import ToolUseBlock
-
 from mini_claude_code.config import WORKDIR
 from mini_claude_code.tools.bash import BASH_TOOL
 from mini_claude_code.tools.filesystem import EDIT_TOOL, WRITE_TOOL
@@ -35,7 +33,8 @@ PERMISSION_RULES: list[PermissionRule] = [
     {
         "tools": [BASH_TOOL["name"]],
         "check": lambda args: any(
-            kw in args.get("command", "") for kw in ("rm ", "> /etc/", "chmod 777", "del ", "rmdir ")
+            kw in args.get("command", "")
+            for kw in ("rm ", "> /etc/", "chmod 777", "del ", "rmdir ")
         ),
         "message": "Potentially destructive command",
     },
@@ -62,24 +61,3 @@ def ask_user(tool_name: str, args: dict[str, Any], reason: str) -> UserChoice:
         return UserChoice.ALLOW if choice in ("y", "yes") else UserChoice.DENY
     except EOFError, KeyboardInterrupt:
         return UserChoice.DENY
-
-
-def check_permission(block: ToolUseBlock) -> bool:
-    if block.name == BASH_TOOL["name"]:
-        command = block.input.get("command", "")
-        if isinstance(command, str):
-            reason = check_deny_list(command)
-            if reason:
-                print(f"\n\033[31m⛔ {reason}\033[0m")
-                return False
-        else:
-            return False
-
-    reason = check_rules(block.name, block.input)
-
-    if reason:
-        decision = ask_user(block.name, block.input, reason)
-        if decision == UserChoice.DENY:
-            return False
-
-    return True

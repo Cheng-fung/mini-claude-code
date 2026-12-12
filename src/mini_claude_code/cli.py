@@ -13,6 +13,7 @@ except ImportError:
     pass
 
 from mini_claude_code.loop import agent_loop
+from mini_claude_code.safety import HookEvent, trigger_hooks
 
 
 def main():
@@ -29,6 +30,7 @@ def main():
         if user_input.strip().lower() in ("exit", "q"):
             break
 
+        trigger_hooks(HookEvent.USER_PROMPT_SUBMIT, user_input)
         history.append({"role": "user", "content": user_input})
         agent_loop(history)
 
