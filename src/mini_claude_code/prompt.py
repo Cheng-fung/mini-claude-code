@@ -17,5 +17,6 @@ ENVIRONMENT_PROMPT = (
 def get_system_prompt() -> str:
     return (
         f"当前工作目录:{WORKDIR}, Environment: {ENVIRONMENT_PROMPT}. "
-        "Use tools to solve tasks. Act, don't explain."
+        "Use tools to solve tasks. Act, don't explain. "
+        "All destructive operations require user approval."
     )

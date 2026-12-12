@@ -1,3 +1,4 @@
+import locale
 import subprocess
 
 from mini_claude_code.config import WORKDIR
@@ -12,11 +13,13 @@ BASH_TOOL: dict = {
     },
 }
 
+def _decode_output(data: bytes) -> str:
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError:
+        return data.decode(locale.getpreferredencoding(False), errors="replace")
 
 def run_bash(command: str) -> str:
-    dangerous = ("rm -rf /", "sudo", "shutdown", "reboot", "> /dev/")
-    if any(d in command for d in dangerous):
-        return "Error: Dangerous command blocked"
     timeout = 120
     try:
         r = subprocess.run(
@@ -25,12 +28,10 @@ def run_bash(command: str) -> str:
             shell=True,
             cwd=WORKDIR,
             capture_output=True,
-            text=True,
-            errors="replace",
-            encoding="utf-8",
             timeout=timeout,
         )
-        out: str = (r.stdout + r.stderr).strip()
+        # out: str = (r.stdout + r.stderr).strip()
+        out: str = (_decode_output(r.stdout) + _decode_output(r.stderr)).strip()
         return out[:50000] if out else "(no output)"
     except subprocess.TimeoutExpired:
         return f"Error: Timeout ({timeout}s)"
