@@ -23,6 +23,8 @@ def get_system_prompt() -> str:
         f"{ENVIRONMENT_PROMPT}"
         "Before starting any multi-step task, use todo_write to plan your steps. Update status as you go. "
         "For complex sub-problems or broad codebase exploration, use the task tool to spawn a subagent. "
+        "When the conversation gets long, or you finish a major phase, call the compact tool with a focus "
+        "to summarize earlier history and free context space. "
         f"Skills available:\n{catalog}\n"
         "Use load_skill to get full details when needed."
     )

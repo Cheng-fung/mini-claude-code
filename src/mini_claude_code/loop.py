@@ -3,6 +3,13 @@ from typing import Any
 from anthropic.types import ToolUseBlock
 
 from mini_claude_code.config import MAX_TOKENS, MODEL, client
+from mini_claude_code.context import (
+    COMPACT_TOOL,
+    MAX_REACTIVE_RETRIES,
+    compact_history,
+    prepare_context,
+    reactive_compact,
+)
 from mini_claude_code.prompt import get_system_prompt
 from mini_claude_code.safety import HookEvent, trigger_hooks
 from mini_claude_code.tools.registry import TODO_TOOL, TOOL_HANDLERS, TOOLS
@@ -10,14 +17,29 @@ from mini_claude_code.tools.registry import TODO_TOOL, TOOL_HANDLERS, TOOLS
 
 def agent_loop(messages: list[dict[str, Any]]) -> None:
     rounds_since_todo = 0
+    reactive_retries = 0
     while True:
-        response = client.messages.create(
-            model=MODEL,
-            system=get_system_prompt(),
-            messages=messages,
-            tools=TOOLS,
-            max_tokens=MAX_TOKENS,
-        )
+        prepare_context(messages)
+        try:
+            response = client.messages.create(
+                model=MODEL,
+                system=get_system_prompt(),
+                messages=messages,
+                tools=TOOLS,
+                max_tokens=MAX_TOKENS,
+            )
+            reactive_retries = 0
+        except Exception as e:
+            err_msg = str(e).lower()
+            if (
+                "prompt_too_long" in err_msg or "too many tokens" in err_msg
+            ) and reactive_retries < MAX_REACTIVE_RETRIES:
+                print("[reactive compact]")
+                messages[:] = reactive_compact(messages)
+                reactive_retries += 1
+                continue
+            raise
+
         messages.append({"role": "assistant", "content": response.content})
 
         tool_calls: list[ToolUseBlock] = [
@@ -33,8 +55,18 @@ def agent_loop(messages: list[dict[str, Any]]) -> None:
 
         results = []
         used_todo = False
+        compacted_now = False
         for block in tool_calls:
             print(f"\033[33m> {block.name}\033[0m")
+
+            if block.name == COMPACT_TOOL["name"]:
+                focus = block.input.get("focus", None)
+                messages[:] = compact_history(
+                    messages[:-1], focus=focus if isinstance(focus, str) else None
+                )
+                compacted_now = True
+                break
+
             blocked = trigger_hooks(HookEvent.PRE_TOOL_USE, block)
             if blocked:
                 results.append(
@@ -54,6 +86,9 @@ def agent_loop(messages: list[dict[str, Any]]) -> None:
             trigger_hooks(HookEvent.POST_TOOL_USE, block, output)
             if not used_todo and block.name == TODO_TOOL["name"]:
                 used_todo = True
+
+        if compacted_now:
+            continue
 
         rounds_since_todo = 0 if used_todo else rounds_since_todo + 1
 

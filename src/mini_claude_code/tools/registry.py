@@ -1,5 +1,6 @@
 from collections.abc import Callable
 
+from mini_claude_code.context import COMPACT_TOOL
 from mini_claude_code.skills import LOAD_SKILL_TOOL, load_skill
 from mini_claude_code.subagent import TASK_TOOL, spawn_subagent
 from mini_claude_code.tools import (
@@ -17,7 +18,17 @@ from mini_claude_code.tools import (
     run_write,
 )
 
-TOOLS = [BASH_TOOL, EDIT_TOOL, GLOB_TOOL, READ_TOOL, WRITE_TOOL, TODO_TOOL, TASK_TOOL, LOAD_SKILL_TOOL]
+TOOLS = [
+    BASH_TOOL,
+    EDIT_TOOL,
+    GLOB_TOOL,
+    READ_TOOL,
+    WRITE_TOOL,
+    TODO_TOOL,
+    TASK_TOOL,
+    LOAD_SKILL_TOOL,
+    COMPACT_TOOL,
+]
 
 TOOL_HANDLERS: dict[str, Callable[..., str]] = {
     BASH_TOOL["name"]: run_bash,
