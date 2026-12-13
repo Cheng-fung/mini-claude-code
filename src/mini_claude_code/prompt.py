@@ -17,6 +17,6 @@ ENVIRONMENT_PROMPT = (
 def get_system_prompt() -> str:
     return (
         f"当前工作目录:{WORKDIR}, Environment: {ENVIRONMENT_PROMPT}. "
-        "Use tools to solve tasks. Act, don't explain. "
-        "All destructive operations require user approval."
+        "All destructive operations require user approval. "
+        "Before starting any multi-step task, use todo_write to plan your steps. Update status as you go. "
     )

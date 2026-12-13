@@ -2,9 +2,11 @@ from mini_claude_code.config import MODEL, client
 from mini_claude_code.prompt import get_system_prompt
 from mini_claude_code.safety import HookEvent, trigger_hooks
 from mini_claude_code.tools import TOOL_HANDLERS, TOOLS
+from mini_claude_code.tools.todo import TODO_TOOL
 
 
 def agent_loop(messages: list) -> None:
+    rounds_since_todo = 0
     while True:
         response = client.messages.create(
             model=MODEL, system=get_system_prompt(), messages=messages, tools=TOOLS, max_tokens=8000
@@ -21,6 +23,7 @@ def agent_loop(messages: list) -> None:
             return
 
         results = []
+        used_todo = False
         for block in tool_calls:
             print(f"\033[33m> {block.name}\033[0m")
             blocked = trigger_hooks(HookEvent.PRE_TOOL_USE, block)
@@ -32,9 +35,21 @@ def agent_loop(messages: list) -> None:
 
             handler = TOOL_HANDLERS.get(block.name)
 
-            output = handler(**block.input) if handler else f"Unknown: {block.name}"
+            try:
+                output = handler(**block.input) if handler else f"Unknown: {block.name}"
+            except Exception as e:  # noqa: BLE001
+                output = f"Error: {e}"
+
             print(str(output)[:300])
             results.append({"type": "tool_result", "tool_use_id": block.id, "content": output})
             trigger_hooks(HookEvent.POST_TOOL_USE, block, output)
+            if not used_todo and block.name == TODO_TOOL["name"]:
+                used_todo = True
+
+        rounds_since_todo = 0 if used_todo else rounds_since_todo + 1
+
+        if rounds_since_todo >= 3:
+            results.append({"type": "text", "text": "<reminder>Update your todos.</reminder>"})
+            rounds_since_todo = 0
 
         messages.append({"role": "user", "content": results})
