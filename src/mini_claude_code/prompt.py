@@ -5,6 +5,7 @@
 import os
 
 from mini_claude_code.config import WORKDIR
+from mini_claude_code.skills import list_skills
 
 ENVIRONMENT_PROMPT = (
     "Windows: the bash tool runs through cmd.exe; use cmd.exe syntax, not Unix "
@@ -17,15 +18,19 @@ ENVIRONMENT_PROMPT = f"You are a coding agent at {WORKDIR}, Environment: {ENVIRO
 
 
 def get_system_prompt() -> str:
+    catalog = list_skills()
     return (
         f"{ENVIRONMENT_PROMPT}"
         "Before starting any multi-step task, use todo_write to plan your steps. Update status as you go. "
         "For complex sub-problems or broad codebase exploration, use the task tool to spawn a subagent. "
+        f"Skills available:\n{catalog}\n"
+        "Use load_skill to get full details when needed."
     )
 
 
 def get_subagent_prompt() -> str:
     return (
         f"{ENVIRONMENT_PROMPT}"
-        "Complete the task you were given, then return a concise summary. Do not delegate further. "
+        "Complete the task you were given, then return a concise summary. "
+        "Do not delegate further. "
     )
