@@ -1,19 +1,28 @@
-from mini_claude_code.config import MODEL, client
+from typing import Any
+
+from anthropic.types import ToolUseBlock
+
+from mini_claude_code.config import MAX_TOKENS, MODEL, client
 from mini_claude_code.prompt import get_system_prompt
 from mini_claude_code.safety import HookEvent, trigger_hooks
-from mini_claude_code.tools import TOOL_HANDLERS, TOOLS
-from mini_claude_code.tools.todo import TODO_TOOL
+from mini_claude_code.tools.registry import TODO_TOOL, TOOL_HANDLERS, TOOLS
 
 
-def agent_loop(messages: list) -> None:
+def agent_loop(messages: list[dict[str, Any]]) -> None:
     rounds_since_todo = 0
     while True:
         response = client.messages.create(
-            model=MODEL, system=get_system_prompt(), messages=messages, tools=TOOLS, max_tokens=8000
+            model=MODEL,
+            system=get_system_prompt(),
+            messages=messages,
+            tools=TOOLS,
+            max_tokens=MAX_TOKENS,
         )
         messages.append({"role": "assistant", "content": response.content})
 
-        tool_calls = [block for block in response.content if block.type == "tool_use"]
+        tool_calls: list[ToolUseBlock] = [
+            block for block in response.content if block.type == "tool_use"
+        ]
 
         if not tool_calls:
             force = trigger_hooks(HookEvent.STOP, messages)

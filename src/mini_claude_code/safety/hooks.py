@@ -6,7 +6,7 @@ from anthropic.types import ToolUseBlock
 
 from mini_claude_code.config import WORKDIR
 from mini_claude_code.safety.permissions import UserChoice, ask_user, check_deny_list, check_rules
-from mini_claude_code.tools.bash import BASH_TOOL
+from mini_claude_code.tools import BASH_TOOL
 
 
 class HookEvent(StrEnum):

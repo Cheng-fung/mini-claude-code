@@ -13,10 +13,19 @@ ENVIRONMENT_PROMPT = (
     else "Unix-like: the bash tool runs the system shell"
 )
 
+ENVIRONMENT_PROMPT = f"You are a coding agent at {WORKDIR}, Environment: {ENVIRONMENT_PROMPT}. "
+
 
 def get_system_prompt() -> str:
     return (
-        f"当前工作目录:{WORKDIR}, Environment: {ENVIRONMENT_PROMPT}. "
-        "All destructive operations require user approval. "
+        f"{ENVIRONMENT_PROMPT}"
         "Before starting any multi-step task, use todo_write to plan your steps. Update status as you go. "
+        "For complex sub-problems or broad codebase exploration, use the task tool to spawn a subagent. "
+    )
+
+
+def get_subagent_prompt() -> str:
+    return (
+        f"{ENVIRONMENT_PROMPT}"
+        "Complete the task you were given, then return a concise summary. Do not delegate further. "
     )

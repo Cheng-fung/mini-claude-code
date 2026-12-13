@@ -3,8 +3,7 @@ from enum import StrEnum
 from typing import Any, TypedDict
 
 from mini_claude_code.config import WORKDIR
-from mini_claude_code.tools.bash import BASH_TOOL
-from mini_claude_code.tools.filesystem import EDIT_TOOL, WRITE_TOOL
+from mini_claude_code.tools import BASH_TOOL, EDIT_TOOL, WRITE_TOOL
 
 DENY_LIST = ("rm -rf /", "sudo", "shutdown", "reboot", "mkfs", "dd if=", "> /dev/sda")
 

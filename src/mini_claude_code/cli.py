@@ -1,6 +1,7 @@
 """
 职责：交互式命令行
 """
+from typing import Any
 
 try:
     import readline
@@ -17,7 +18,7 @@ from mini_claude_code.safety import HookEvent, trigger_hooks
 
 
 def main():
-    history: list = []
+    history: list[dict[str, Any]] = []
     while True:
         try:
             user_input = input("\033[36mmini-cc >> \033[0m")
