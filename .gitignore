@@ -12,3 +12,4 @@ wheels/
 .idea/
 .transcripts/
 .task_outputs/
+.memory/

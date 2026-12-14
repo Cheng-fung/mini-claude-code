@@ -7,6 +7,9 @@ from mini_claude_code.context import (
     COMPACT_TOOL,
     MAX_REACTIVE_RETRIES,
     compact_history,
+    consolidate_memories,
+    extract_memories,
+    load_memories,
     prepare_context,
     reactive_compact,
 )
@@ -18,13 +21,36 @@ from mini_claude_code.tools.registry import TODO_TOOL, TOOL_HANDLERS, TOOLS
 def agent_loop(messages: list[dict[str, Any]]) -> None:
     rounds_since_todo = 0
     reactive_retries = 0
+
+    memories_content = load_memories(messages)
+    memory_msg = (
+        messages[-1]
+        if messages and messages[-1].get("role") == "user" and isinstance(messages[-1].get("content"), str)
+        else None
+    )
+    system = get_system_prompt()
+
     while True:
+        pre_compress = messages.copy()
+
         prepare_context(messages)
         try:
+            request_messages = messages
+            if memories_content and memory_msg is not None:
+                memory_idx = next(
+                    (i for i in range(len(messages) - 1, -1, -1) if messages[i] is memory_msg), None
+                )
+                if memory_idx is not None:
+                    request_messages = messages.copy()
+                    request_messages[memory_idx] = {
+                        **memory_msg,
+                        "content": f"{memories_content}\n\n{memory_msg.get('content', '')}",
+                    }
+
             response = client.messages.create(
                 model=MODEL,
-                system=get_system_prompt(),
-                messages=messages,
+                system=system,
+                messages=request_messages,
                 tools=TOOLS,
                 max_tokens=MAX_TOKENS,
             )
@@ -40,7 +66,8 @@ def agent_loop(messages: list[dict[str, Any]]) -> None:
                 continue
             raise
 
-        messages.append({"role": "assistant", "content": response.content})
+        ai_msg = {"role": "assistant", "content": response.content}
+        messages.append(ai_msg)
 
         tool_calls: list[ToolUseBlock] = [
             block for block in response.content if block.type == "tool_use"
@@ -51,6 +78,8 @@ def agent_loop(messages: list[dict[str, Any]]) -> None:
             if force:
                 messages.append({"role": "user", "content": force})
                 continue
+            extract_memories(pre_compress + [ai_msg])
+            consolidate_memories()
             return
 
         results = []
