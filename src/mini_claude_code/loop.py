@@ -13,12 +13,16 @@ from mini_claude_code.context import (
     prepare_context,
     reactive_compact,
 )
-from mini_claude_code.prompt import get_system_prompt
+from mini_claude_code.prompt import PromptContext, build_context, get_system_prompt
 from mini_claude_code.safety import HookEvent, trigger_hooks
 from mini_claude_code.tools.registry import TODO_TOOL, TOOL_HANDLERS, TOOLS
 
 
-def agent_loop(messages: list[dict[str, Any]]) -> None:
+def update_context() -> PromptContext:
+    enabled_tools = [t["name"] for t in TOOLS]
+    return build_context(enabled_tools)
+
+def agent_loop(messages: list[dict[str, Any]], context: PromptContext) -> None:
     rounds_since_todo = 0
     reactive_retries = 0
 
@@ -28,7 +32,7 @@ def agent_loop(messages: list[dict[str, Any]]) -> None:
         if messages and messages[-1].get("role") == "user" and isinstance(messages[-1].get("content"), str)
         else None
     )
-    system = get_system_prompt()
+    system = get_system_prompt(context)
 
     while True:
         pre_compress = messages.copy()
@@ -126,3 +130,4 @@ def agent_loop(messages: list[dict[str, Any]]) -> None:
             rounds_since_todo = 0
 
         messages.append({"role": "user", "content": results})
+        system = get_system_prompt(update_context())

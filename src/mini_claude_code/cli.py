@@ -13,7 +13,7 @@ try:
 except ImportError:
     pass
 
-from mini_claude_code.loop import agent_loop
+from mini_claude_code.loop import agent_loop, update_context
 from mini_claude_code.safety import HookEvent, trigger_hooks
 
 
@@ -33,8 +33,8 @@ def main():
 
         trigger_hooks(HookEvent.USER_PROMPT_SUBMIT, user_input)
         history.append({"role": "user", "content": user_input})
-        agent_loop(history)
-
+        context = update_context()
+        agent_loop(history, context)
         response_content = history[-1]["content"]
 
         if isinstance(response_content, list):

@@ -2,42 +2,119 @@
 职责：提供系统提示词
 """
 
+import json
 import os
+from typing import TypedDict
 
 from mini_claude_code.config import WORKDIR
-from mini_claude_code.skills import list_skills
 from mini_claude_code.context import read_memory_index
+from mini_claude_code.skills import list_skills
 
-ENVIRONMENT_PROMPT = (
+
+class PromptContext(TypedDict):
+    enabled_tools: list[str]
+    workspace: str
+    skills: str
+    memories: str
+
+
+_ENVIRONMENT_TEXT = (
     "Windows: the bash tool runs through cmd.exe; use cmd.exe syntax, not Unix "
     "Bash or PowerShell syntax"
     if os.name == "nt"
     else "Unix-like: the bash tool runs the system shell"
 )
 
-ENVIRONMENT_PROMPT = f"You are a coding agent at {WORKDIR}, Environment: {ENVIRONMENT_PROMPT}. "
+PROMPT_SECTIONS: dict[str, str] = {
+    "identity": "You are a coding agent.",
+    "environment": _ENVIRONMENT_TEXT,
+    "workspace": f"Working directory: {WORKDIR}",
+    "planning": "Before starting any multi-step task, use todo_write to plan your steps. Update status as you go.",
+    "subagent": "For complex sub-problems or broad codebase exploration, use the task tool to spawn a subagent.",
+    "compaction": (
+        "When the conversation gets long, or you finish a major phase, "
+        "call the compact tool with a focus to summarize earlier history and free context space."
+    ),
+    "skills": "Use load_skill to get full details when needed.",
+    "memory": "Relevant memories may be injected into the user message. Respect user preferences from memory.",
+}
 
 
-def get_system_prompt() -> str:
-    skills = list_skills()
-    memory_index = read_memory_index()
-    memories_section = f"\n\nMemories available:\n{memory_index}" if memory_index else ""
+def build_context(enabled_tools: list[str]) -> PromptContext:
+    raw_skills = list_skills()
+    skills = raw_skills if raw_skills != "(no skills found)" else ""
+    memories = read_memory_index()
+    return {
+        "enabled_tools": sorted(enabled_tools),
+        "workspace": str(WORKDIR),
+        "skills": skills,
+        "memories": memories,
+    }
+
+
+def _collect_sections(context: PromptContext) -> list[tuple[str, str]]:
+    sections = [
+        ("identity", PROMPT_SECTIONS["identity"]),
+        ("environment", PROMPT_SECTIONS["environment"]),
+        ("workspace", f"Working directory: {context.get('workspace', WORKDIR)}"),
+    ]
+
+    enabled_tools_list = context.get("enabled_tools", [])
+    if enabled_tools_list:
+        sections.append(("tools", f"Available tools: {', '.join(enabled_tools_list)}."))
+    enabled_tools = set(enabled_tools_list)
+    if "todo_write" in enabled_tools:
+        sections.append(("planning", PROMPT_SECTIONS["planning"]))
+    if "task" in enabled_tools:
+        sections.append(("subagent", PROMPT_SECTIONS["subagent"]))
+    if "compact" in enabled_tools:
+        sections.append(("compaction", PROMPT_SECTIONS["compaction"]))
+    skills = context.get("skills") or None
+    if skills is not None and "load_skill" in enabled_tools:
+        sections.append(("skills", f"Skills available:\n{skills}\n{PROMPT_SECTIONS['skills']}"))
+    memories = context.get("memories") or None
+    if memories is not None:
+        sections.append(("memory", f"Memories available:\n{memories}\n{PROMPT_SECTIONS['memory']}"))
+
+    return sections
+
+
+def assemble_system_prompt(context: PromptContext) -> tuple[str, str]:
+    sections = _collect_sections(context)
+    section_names = []
+    section_contents = []
+    for name, section in sections:
+        section_names.append(name)
+        section_contents.append(section)
     return (
-        f"{ENVIRONMENT_PROMPT}"
-        "Before starting any multi-step task, use todo_write to plan your steps. Update status as you go. "
-        "For complex sub-problems or broad codebase exploration, use the task tool to spawn a subagent. "
-        "When the conversation gets long, or you finish a major phase, call the compact tool with a focus "
-        "to summarize earlier history and free context space. "
-        f"Skills available:\n{skills}\n"
-        "Use load_skill to get full details when needed. "
-        f"{memories_section}\n"
-        "Relevant memories may be injected into the user message. Respect user preferences from memory. "
+        ", ".join(name for name in section_names),
+        "\n\n".join(section for section in section_contents),
     )
 
 
+_last_context_key: str | None = None
+_last_prompt: str | None = None
+
+
+def get_system_prompt(context: PromptContext) -> str:
+    global _last_context_key, _last_prompt
+    key = json.dumps(context, sort_keys=True, ensure_ascii=False, default=str)
+    if key == _last_context_key and _last_prompt is not None:
+        print("\033[90m[cache hit] system prompt unchanged\033[0m")
+        return _last_prompt
+    _last_context_key = key
+    sections, _last_prompt = assemble_system_prompt(context)
+    print(f"\033[32m[assembled] sections: {sections}\033[0m")
+    return _last_prompt or ""
+
+
 def get_subagent_prompt() -> str:
-    return (
-        f"{ENVIRONMENT_PROMPT}"
-        "Complete the task you were given, then return a concise summary. "
-        "Do not delegate further. "
+    return "\n\n".join(
+        [
+            f"{PROMPT_SECTIONS['identity']}",
+            f"{PROMPT_SECTIONS['environment']}",
+            f"{PROMPT_SECTIONS['workspace']}",
+            "Complete the task you were given, then return a concise summary. "
+            + "Do not delegate further. ",
+        ]
     )
