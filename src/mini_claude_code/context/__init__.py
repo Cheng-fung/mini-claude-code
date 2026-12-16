@@ -1,7 +1,6 @@
 from mini_claude_code.context.compaction import (
     COMPACT_TOOL,
     CONTEXT_LIMIT,
-    MAX_REACTIVE_RETRIES,
     compact_history,
     prepare_context,
     reactive_compact,
@@ -16,7 +15,6 @@ from mini_claude_code.context.memory import (
 __all__ = [
     "COMPACT_TOOL",
     "CONTEXT_LIMIT",
-    "MAX_REACTIVE_RETRIES",
     "compact_history",
     "consolidate_memories",
     "extract_memories",

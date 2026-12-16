@@ -2,10 +2,9 @@ from typing import Any
 
 from anthropic.types import ToolUseBlock
 
-from mini_claude_code.config import MAX_TOKENS, MODEL, client
+from mini_claude_code.config import client
 from mini_claude_code.context import (
     COMPACT_TOOL,
-    MAX_REACTIVE_RETRIES,
     compact_history,
     consolidate_memories,
     extract_memories,
@@ -14,6 +13,15 @@ from mini_claude_code.context import (
     reactive_compact,
 )
 from mini_claude_code.prompt import PromptContext, build_context, get_system_prompt
+from mini_claude_code.recovery import (
+    CONTINUATION_PROMPT,
+    DEFAULT_MAX_TOKENS,
+    ESCALATED_MAX_TOKENS,
+    MAX_RECOVERY_RETRIES,
+    RecoveryState,
+    is_prompt_too_long_error,
+    with_retry,
+)
 from mini_claude_code.safety import HookEvent, trigger_hooks
 from mini_claude_code.tools.registry import TODO_TOOL, TOOL_HANDLERS, TOOLS
 
@@ -22,14 +30,19 @@ def update_context() -> PromptContext:
     enabled_tools = [t["name"] for t in TOOLS]
     return build_context(enabled_tools)
 
+
 def agent_loop(messages: list[dict[str, Any]], context: PromptContext) -> None:
+    state = RecoveryState()
+    max_tokens = DEFAULT_MAX_TOKENS
+
     rounds_since_todo = 0
-    reactive_retries = 0
 
     memories_content = load_memories(messages)
     memory_msg = (
         messages[-1]
-        if messages and messages[-1].get("role") == "user" and isinstance(messages[-1].get("content"), str)
+        if messages
+        and messages[-1].get("role") == "user"
+        and isinstance(messages[-1].get("content"), str)
         else None
     )
     system = get_system_prompt(context)
@@ -51,24 +64,64 @@ def agent_loop(messages: list[dict[str, Any]], context: PromptContext) -> None:
                         "content": f"{memories_content}\n\n{memory_msg.get('content', '')}",
                     }
 
-            response = client.messages.create(
-                model=MODEL,
-                system=system,
-                messages=request_messages,
-                tools=TOOLS,
-                max_tokens=MAX_TOKENS,
+            response = with_retry(
+                lambda: client.messages.create(
+                    model=state.current_model,
+                    system=system,
+                    messages=request_messages,
+                    tools=TOOLS,
+                    max_tokens=max_tokens,
+                ),
+                state=state,
             )
-            reactive_retries = 0
         except Exception as e:
-            err_msg = str(e).lower()
-            if (
-                "prompt_too_long" in err_msg or "too many tokens" in err_msg
-            ) and reactive_retries < MAX_REACTIVE_RETRIES:
-                print("[reactive compact]")
-                messages[:] = reactive_compact(messages)
-                reactive_retries += 1
+            if is_prompt_too_long_error(e):
+                if not state.has_attempted_reactive_compact:
+                    print("[reactive compact]")
+                    messages[:] = reactive_compact(messages)
+                    state.has_attempted_reactive_compact = True
+                    continue
+                print("  \033[31m[unrecoverable] still too long after compact\033[0m")
+                messages.append(
+                    {
+                        "role": "assistant",
+                        "content": [
+                            {
+                                "type": "text",
+                                "text": "[Error] Context too large, cannot continue.",
+                            }
+                        ],
+                    }
+                )
+                return
+
+            name = type(e).__name__
+            print(f"[unrecoverable] {name}: {str(e)[:100]}")
+            messages.append(
+                {
+                    "role": "assistant",
+                    "content": [{"type": "text", "text": f"[Error] {name}: {str(e)[:200]}"}],
+                }
+            )
+            return
+
+        if response.stop_reason == "max_tokens":
+            if not state.has_escalated:
+                max_tokens = ESCALATED_MAX_TOKENS
+                state.has_escalated = True
+                print(f"  \033[33m[max_tokens] escalating"
+                      f" {DEFAULT_MAX_TOKENS} -> {ESCALATED_MAX_TOKENS}\033[0m")
                 continue
-            raise
+            messages.append({"role": "assistant", "content": response.content})
+
+            if state.recovery_count < MAX_RECOVERY_RETRIES:
+                messages.append({"role": "user", "content": CONTINUATION_PROMPT})
+                state.recovery_count += 1
+                print(f"  \033[33m[max_tokens] continuation"
+                      f" {state.recovery_count}/{MAX_RECOVERY_RETRIES}\033[0m")
+                continue
+            print("  \033[31m[max_tokens] recovery limit reached\033[0m")
+            return
 
         ai_msg = {"role": "assistant", "content": response.content}
         messages.append(ai_msg)

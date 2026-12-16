@@ -1,6 +1,7 @@
 """
 职责：交互式命令行
 """
+
 from typing import Any
 
 try:
@@ -31,17 +32,25 @@ def main():
         if user_input.strip().lower() in ("exit", "q"):
             break
 
+        turn_start = len(history)
         trigger_hooks(HookEvent.USER_PROMPT_SUBMIT, user_input)
         history.append({"role": "user", "content": user_input})
         context = update_context()
         agent_loop(history, context)
-        response_content = history[-1]["content"]
 
-        if isinstance(response_content, list):
-            for block in response_content:
-                if getattr(block, "type", None) == "text":
-                    print(block.text)
-        elif isinstance(response_content, str):
-            print(response_content)
+        turn_messages = history[turn_start:] if turn_start < len(history) else history[-1:]
+
+        for msg in turn_messages:
+            if msg.get("role") != "assistant":
+                continue
+            response_content = msg["content"]
+            if isinstance(response_content, list):
+                for block in response_content:
+                    if isinstance(block, dict) and block.get("type") == "text":
+                        print(block.get("text", ""))
+                    elif getattr(block, "type", None) == "text":
+                        print(getattr(block, "text", ""))
+            elif isinstance(response_content, str):
+                print(response_content)
 
         print()

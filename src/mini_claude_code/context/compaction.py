@@ -8,7 +8,6 @@ from mini_claude_code.config import MODEL, TOOL_RESULTS_DIR, TRANSCRIPT_DIR, cli
 CONTEXT_LIMIT = 50_000  # 触发 L4 自动压缩的估算字符阈值
 KEEP_RECENT = 3  # L2 保留最近多少个 tool_result 原文
 PERSIST_THRESHOLD = 30_000  # L3 单个工具输出超过此字符数时落盘
-MAX_REACTIVE_RETRIES = 1  # 应急压缩最大重试次数
 
 COMPACT_TOOL = {
     "name": "compact",
