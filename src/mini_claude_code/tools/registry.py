@@ -3,6 +3,7 @@ from collections.abc import Callable
 from mini_claude_code.context import COMPACT_TOOL
 from mini_claude_code.skills import LOAD_SKILL_TOOL, load_skill
 from mini_claude_code.subagent import TASK_TOOL, spawn_subagent
+from mini_claude_code.tasks import TASK_TOOL_HANDLERS, TASK_TOOLS
 from mini_claude_code.tools import (
     BASH_TOOL,
     EDIT_TOOL,
@@ -28,6 +29,7 @@ TOOLS = [
     TASK_TOOL,
     LOAD_SKILL_TOOL,
     COMPACT_TOOL,
+    *TASK_TOOLS
 ]
 
 TOOL_HANDLERS: dict[str, Callable[..., str]] = {
@@ -39,4 +41,5 @@ TOOL_HANDLERS: dict[str, Callable[..., str]] = {
     TODO_TOOL["name"]: run_todo_write,
     TASK_TOOL["name"]: spawn_subagent,
     LOAD_SKILL_TOOL["name"]: load_skill,
+    **TASK_TOOL_HANDLERS
 }

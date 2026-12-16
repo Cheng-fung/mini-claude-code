@@ -16,10 +16,11 @@ if os.getenv("ANTHROPIC_BASE_URL"):
 MAX_TOKENS = 8000
 client: Anthropic = Anthropic(base_url=os.getenv("ANTHROPIC_BASE_URL"))
 MODEL = os.environ["MODEL_ID"]
+FALLBACK_MODEL = os.getenv("FALLBACK_MODEL_ID") or None
 WORKDIR = Path.cwd().resolve()
 SKILLS_DIR = WORKDIR / "skills"
 TRANSCRIPT_DIR = WORKDIR / ".transcripts"
 TOOL_RESULTS_DIR = WORKDIR / ".task_outputs" / "tool-results"
 MEMORY_DIR = WORKDIR / ".memory"
 MEMORY_INDEX = MEMORY_DIR / "MEMORY.md"
-FALLBACK_MODEL = os.getenv("FALLBACK_MODEL_ID") or None
+TASKS_DIR = WORKDIR / ".tasks"

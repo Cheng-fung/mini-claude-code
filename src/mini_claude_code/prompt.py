@@ -35,6 +35,10 @@ PROMPT_SECTIONS: dict[str, str] = {
         "When the conversation gets long, or you finish a major phase, "
         "call the compact tool with a focus to summarize earlier history and free context space."
     ),
+    "tasks": (
+        "For large multi-phase work or tasks with explicit dependencies that must survive compaction, "
+        "use create_task, list_tasks, get_task, claim_task, and complete_task to manage the persistent task board."
+    ),
     "skills": "Use load_skill to get full details when needed.",
     "memory": "Relevant memories may be injected into the user message. Respect user preferences from memory.",
 }
@@ -69,6 +73,8 @@ def _collect_sections(context: PromptContext) -> list[tuple[str, str]]:
         sections.append(("subagent", PROMPT_SECTIONS["subagent"]))
     if "compact" in enabled_tools:
         sections.append(("compaction", PROMPT_SECTIONS["compaction"]))
+    if "create_task" in enabled_tools:
+        sections.append(("tasks", PROMPT_SECTIONS["tasks"]))
     skills = context.get("skills") or None
     if skills is not None and "load_skill" in enabled_tools:
         sections.append(("skills", f"Skills available:\n{skills}\n{PROMPT_SECTIONS['skills']}"))
