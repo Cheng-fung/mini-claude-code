@@ -1,3 +1,8 @@
+from mini_claude_code.tasks.background import (
+    collect_background_results,
+    should_run_background,
+    start_background_task,
+)
 from mini_claude_code.tasks.board import (
     CLAIM_TASK_TOOL,
     COMPLETE_TASK_TOOL,
@@ -37,9 +42,12 @@ __all__ = [
     "TaskStatus",
     "can_start",
     "claim_task",
+    "collect_background_results",
     "complete_task",
     "create_task",
     "get_task",
     "list_tasks",
     "load_task",
+    "should_run_background",
+    "start_background_task",
 ]

@@ -39,6 +39,10 @@ PROMPT_SECTIONS: dict[str, str] = {
         "For large multi-phase work or tasks with explicit dependencies that must survive compaction, "
         "use create_task, list_tasks, get_task, claim_task, and complete_task to manage the persistent task board."
     ),
+    "background": (
+        "For slow shell commands (installs, builds, test suites, long waits), pass run_in_background=true on bash. "
+        "The tool returns immediately and the result will arrive later in a <task_notification> block."
+    ),
     "skills": "Use load_skill to get full details when needed.",
     "memory": "Relevant memories may be injected into the user message. Respect user preferences from memory.",
 }
@@ -75,6 +79,8 @@ def _collect_sections(context: PromptContext) -> list[tuple[str, str]]:
         sections.append(("compaction", PROMPT_SECTIONS["compaction"]))
     if "create_task" in enabled_tools:
         sections.append(("tasks", PROMPT_SECTIONS["tasks"]))
+    if "bash" in enabled_tools:
+        sections.append(("background", PROMPT_SECTIONS["background"]))
     skills = context.get("skills") or None
     if skills is not None and "load_skill" in enabled_tools:
         sections.append(("skills", f"Skills available:\n{skills}\n{PROMPT_SECTIONS['skills']}"))

@@ -8,10 +8,17 @@ BASH_TOOL: dict = {
     "description": "Run a shell command",
     "input_schema": {
         "type": "object",
-        "properties": {"command": {"type": "string"}},
+        "properties": {
+            "command": {"type": "string"},
+            "run_in_background": {
+                "type": "boolean",
+                "description": "Run this command asynchronously in the background if it may take a long time.",
+            },
+        },
         "required": ["command"],
     },
 }
+
 
 def _decode_output(data: bytes) -> str:
     try:
@@ -19,7 +26,8 @@ def _decode_output(data: bytes) -> str:
     except UnicodeDecodeError:
         return data.decode(locale.getpreferredencoding(False), errors="replace")
 
-def run_bash(command: str) -> str:
+
+def run_bash(command: str, run_in_background: bool = False) -> str:
     timeout = 120
     try:
         r = subprocess.run(

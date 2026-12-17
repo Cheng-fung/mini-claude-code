@@ -1,4 +1,4 @@
-from typing import Any
+from typing import Any, cast
 
 from anthropic.types import ToolUseBlock
 
@@ -23,7 +23,45 @@ from mini_claude_code.recovery import (
     with_retry,
 )
 from mini_claude_code.safety import HookEvent, trigger_hooks
+from mini_claude_code.tasks import (
+    collect_background_results,
+    should_run_background,
+    start_background_task,
+)
 from mini_claude_code.tools.registry import TODO_TOOL, TOOL_HANDLERS, TOOLS
+
+
+def _execute_tool(block: ToolUseBlock) -> str:
+    handler = TOOL_HANDLERS.get(block.name)
+    try:
+        output = handler(**block.input) if handler else f"Unknown: {block.name}"
+    except Exception as e:  # noqa: BLE001
+        output = f"Error: {e}"
+    return output
+
+
+def _inject_notifications_to_last_user(
+    messages: list[dict[str, Any]], notifications: list[str]
+) -> None:
+    if not messages or not notifications or messages[-1]["role"] != "user":
+        return
+    content = messages[-1]["content"]
+    if isinstance(content, str):
+        messages[-1]["content"] += "\n\n" + "\n\n".join(notifications)
+    elif isinstance(content, list):
+        for notif in notifications:
+            content.append({"type": "text", "text": notif})
+    print(f"  \033[32m[inject] {len(notifications)} background notification(s)\033[0m")
+
+
+def _create_run_call_model(state: RecoveryState, system, messages, tools, max_tokens):
+    return lambda: client.messages.create(
+        model=state.current_model,
+        system=system,
+        messages=messages,
+        tools=tools,
+        max_tokens=max_tokens,
+    )
 
 
 def update_context() -> PromptContext:
@@ -36,6 +74,8 @@ def agent_loop(messages: list[dict[str, Any]], context: PromptContext) -> None:
     max_tokens = DEFAULT_MAX_TOKENS
 
     rounds_since_todo = 0
+
+    _inject_notifications_to_last_user(messages, collect_background_results())
 
     memories_content = load_memories(messages)
     memory_msg = (
@@ -65,8 +105,8 @@ def agent_loop(messages: list[dict[str, Any]], context: PromptContext) -> None:
                     }
 
             response = with_retry(
-                lambda: client.messages.create(
-                    model=state.current_model,
+                _create_run_call_model(
+                    state=state,
                     system=system,
                     messages=request_messages,
                     tools=TOOLS,
@@ -74,7 +114,7 @@ def agent_loop(messages: list[dict[str, Any]], context: PromptContext) -> None:
                 ),
                 state=state,
             )
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001
             if is_prompt_too_long_error(e):
                 if not state.has_attempted_reactive_compact:
                     print("[reactive compact]")
@@ -109,16 +149,20 @@ def agent_loop(messages: list[dict[str, Any]], context: PromptContext) -> None:
             if not state.has_escalated:
                 max_tokens = ESCALATED_MAX_TOKENS
                 state.has_escalated = True
-                print(f"  \033[33m[max_tokens] escalating"
-                      f" {DEFAULT_MAX_TOKENS} -> {ESCALATED_MAX_TOKENS}\033[0m")
+                print(
+                    f"  \033[33m[max_tokens] escalating"
+                    f" {DEFAULT_MAX_TOKENS} -> {ESCALATED_MAX_TOKENS}\033[0m"
+                )
                 continue
             messages.append({"role": "assistant", "content": response.content})
 
             if state.recovery_count < MAX_RECOVERY_RETRIES:
                 messages.append({"role": "user", "content": CONTINUATION_PROMPT})
                 state.recovery_count += 1
-                print(f"  \033[33m[max_tokens] continuation"
-                      f" {state.recovery_count}/{MAX_RECOVERY_RETRIES}\033[0m")
+                print(
+                    f"  \033[33m[max_tokens] continuation"
+                    f" {state.recovery_count}/{MAX_RECOVERY_RETRIES}\033[0m"
+                )
                 continue
             print("  \033[31m[max_tokens] recovery limit reached\033[0m")
             return
@@ -160,14 +204,19 @@ def agent_loop(messages: list[dict[str, Any]], context: PromptContext) -> None:
                 )
                 continue
 
-            handler = TOOL_HANDLERS.get(block.name)
+            if should_run_background(block.name, block.input):
+                cmd = block.input.get("command", block.name)
+                bg_id = start_background_task(
+                    block.id, cast(str, cmd), lambda b=block: _execute_tool(b)
+                )
+                output = (
+                    f"[Background task {bg_id} started] Command: {cmd}. "
+                    "Result will be available when complete."
+                )
+            else:
+                output = _execute_tool(block)
+                print(str(output)[:300])
 
-            try:
-                output = handler(**block.input) if handler else f"Unknown: {block.name}"
-            except Exception as e:  # noqa: BLE001
-                output = f"Error: {e}"
-
-            print(str(output)[:300])
             results.append({"type": "tool_result", "tool_use_id": block.id, "content": output})
             trigger_hooks(HookEvent.POST_TOOL_USE, block, output)
             if not used_todo and block.name == TODO_TOOL["name"]:
@@ -182,5 +231,10 @@ def agent_loop(messages: list[dict[str, Any]], context: PromptContext) -> None:
             results.append({"type": "text", "text": "<reminder>Update your todos.</reminder>"})
             rounds_since_todo = 0
 
+        bg_notifications = collect_background_results()
+        if bg_notifications:
+            for notif in bg_notifications:
+                results.append({"type": "text", "text": notif})
+            print(f"  \033[32m[inject] {len(bg_notifications)} background notification(s)\033[0m")
         messages.append({"role": "user", "content": results})
         system = get_system_prompt(update_context())
