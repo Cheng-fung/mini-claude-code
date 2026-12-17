@@ -24,7 +24,9 @@ from mini_claude_code.recovery import (
 )
 from mini_claude_code.safety import HookEvent, trigger_hooks
 from mini_claude_code.tasks import (
+    CronJob,
     collect_background_results,
+    consume_cron_queue,
     should_run_background,
     start_background_task,
 )
@@ -40,12 +42,32 @@ def _execute_tool(block: ToolUseBlock) -> str:
     return output
 
 
-def _inject_notifications_to_last_user(
-    messages: list[dict[str, Any]], notifications: list[str]
-) -> None:
-    if not messages or not notifications or messages[-1]["role"] != "user":
+def _inject_cron_jobs(messages: list[dict[str, Any]], jobs: list[CronJob]) -> None:
+    if not jobs:
+        return
+
+    for job in jobs:
+        print(f"  \033[35m[inject cron] {job.prompt[:50]}\033[0m")
+    combined = "\n\n".join(f"[Scheduled] {job.prompt}" for job in jobs)
+
+    if messages and messages[-1]["role"] == "user":
+        content = messages[-1]["content"]
+        if isinstance(content, str):
+            messages[-1]["content"] += "\n\n" + combined
+        elif isinstance(content, list):
+            content.append({"type": "text", "text": combined})
+    else:
+        messages.append({"role": "user", "content": combined})
+
+
+def _inject_notifications_to_last_user(messages: list[dict[str, Any]]) -> None:
+    if not messages or messages[-1]["role"] != "user":
+        return
+    notifications = collect_background_results()
+    if not notifications:
         return
     content = messages[-1]["content"]
+
     if isinstance(content, str):
         messages[-1]["content"] += "\n\n" + "\n\n".join(notifications)
     elif isinstance(content, list):
@@ -75,7 +97,14 @@ def agent_loop(messages: list[dict[str, Any]], context: PromptContext) -> None:
 
     rounds_since_todo = 0
 
-    _inject_notifications_to_last_user(messages, collect_background_results())
+    fired = consume_cron_queue()
+    if fired:
+        _inject_cron_jobs(messages, fired)
+
+    if not messages:
+        return
+
+    _inject_notifications_to_last_user(messages)
 
     memories_content = load_memories(messages)
     memory_msg = (
@@ -88,8 +117,10 @@ def agent_loop(messages: list[dict[str, Any]], context: PromptContext) -> None:
     system = get_system_prompt(context)
 
     while True:
+        fired = consume_cron_queue()
+        if fired:
+            _inject_cron_jobs(messages, fired)
         pre_compress = messages.copy()
-
         prepare_context(messages)
         try:
             request_messages = messages

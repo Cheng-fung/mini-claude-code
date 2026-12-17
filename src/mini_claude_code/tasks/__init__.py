@@ -24,6 +24,18 @@ from mini_claude_code.tasks.board import (
     run_get_task,
     run_list_tasks,
 )
+from mini_claude_code.tasks.cron import (
+    CRON_TOOL_HANDLERS,
+    CRON_TOOLS,
+    CronJob,
+    cancel_job,
+    consume_cron_queue,
+    cron_matches,
+    has_cron_queue,
+    schedule_job,
+    start_cron_scheduler,
+    validate_cron,
+)
 
 TASK_TOOLS = [CREATE_TASK_TOOL, LIST_TASKS_TOOL, GET_TASK_TOOL, CLAIM_TASK_TOOL, COMPLETE_TASK_TOOL]
 
@@ -36,18 +48,28 @@ TASK_TOOL_HANDLERS = {
 }
 
 __all__ = [
+    "CRON_TOOLS",
+    "CRON_TOOL_HANDLERS",
     "TASK_TOOLS",
     "TASK_TOOL_HANDLERS",
+    "CronJob",
     "Task",
     "TaskStatus",
     "can_start",
+    "cancel_job",
     "claim_task",
     "collect_background_results",
     "complete_task",
+    "consume_cron_queue",
     "create_task",
+    "cron_matches",
     "get_task",
+    "has_cron_queue",
     "list_tasks",
     "load_task",
+    "schedule_job",
     "should_run_background",
     "start_background_task",
+    "start_cron_scheduler",
+    "validate_cron",
 ]

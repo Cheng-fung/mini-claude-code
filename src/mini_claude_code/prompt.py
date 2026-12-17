@@ -43,6 +43,10 @@ PROMPT_SECTIONS: dict[str, str] = {
         "For slow shell commands (installs, builds, test suites, long waits), pass run_in_background=true on bash. "
         "The tool returns immediately and the result will arrive later in a <task_notification> block."
     ),
+    "cron": (
+        "Use schedule_cron, list_crons, and cancel_cron to manage recurring or one-shot scheduled prompts "
+        "(5-field cron: minute hour dom month dow)."
+    ),
     "skills": "Use load_skill to get full details when needed.",
     "memory": "Relevant memories may be injected into the user message. Respect user preferences from memory.",
 }
@@ -81,6 +85,8 @@ def _collect_sections(context: PromptContext) -> list[tuple[str, str]]:
         sections.append(("tasks", PROMPT_SECTIONS["tasks"]))
     if "bash" in enabled_tools:
         sections.append(("background", PROMPT_SECTIONS["background"]))
+    if "schedule_cron" in enabled_tools:
+        sections.append(("cron", PROMPT_SECTIONS["cron"]))
     skills = context.get("skills") or None
     if skills is not None and "load_skill" in enabled_tools:
         sections.append(("skills", f"Skills available:\n{skills}\n{PROMPT_SECTIONS['skills']}"))
