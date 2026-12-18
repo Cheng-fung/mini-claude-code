@@ -47,6 +47,10 @@ PROMPT_SECTIONS: dict[str, str] = {
         "Use schedule_cron, list_crons, and cancel_cron to manage recurring or one-shot scheduled prompts "
         "(5-field cron: minute hour dom month dow)."
     ),
+    "team": (
+        "For parallel workstreams, use spawn_teammate to launch background teammate agents, "
+        "send_message to communicate with them, and check_inbox to read teammate updates."
+    ),
     "skills": "Use load_skill to get full details when needed.",
     "memory": "Relevant memories may be injected into the user message. Respect user preferences from memory.",
 }
@@ -87,6 +91,8 @@ def _collect_sections(context: PromptContext) -> list[tuple[str, str]]:
         sections.append(("background", PROMPT_SECTIONS["background"]))
     if "schedule_cron" in enabled_tools:
         sections.append(("cron", PROMPT_SECTIONS["cron"]))
+    if "spawn_teammate" in enabled_tools:
+        sections.append(("team", PROMPT_SECTIONS["team"]))
     skills = context.get("skills") or None
     if skills is not None and "load_skill" in enabled_tools:
         sections.append(("skills", f"Skills available:\n{skills}\n{PROMPT_SECTIONS['skills']}"))

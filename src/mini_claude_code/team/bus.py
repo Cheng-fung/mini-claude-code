@@ -1,0 +1,57 @@
+import json
+import threading
+import time
+from pathlib import Path
+from typing import Any, Literal
+
+from mini_claude_code.config import MAILBOX_DIR
+
+
+class MessageBus:
+    def __init__(self):
+        self._lock = threading.Lock()
+
+    def _inbox_path(self, agent: str) -> Path:
+        safe_name = Path(agent.strip()).name
+        if not safe_name or safe_name in (".", ".."):
+            raise ValueError(f"Invalid agent name: {agent!r}")
+        return MAILBOX_DIR / f"{safe_name}.jsonl"
+
+    def send(
+        self,
+        from_agent: str,
+        to_agent: str,
+        content: str,
+        msg_type: Literal["message", "result"] = "message",
+    ):
+        with self._lock:
+            msg = {
+                "from": from_agent,
+                "to": to_agent,
+                "content": content,
+                "type": msg_type,
+                "ts": time.time(),
+            }
+            MAILBOX_DIR.mkdir(parents=True, exist_ok=True)
+            inbox = self._inbox_path(to_agent)
+            with open(inbox, "a", encoding="utf-8") as f:
+                f.write(json.dumps(msg, ensure_ascii=False) + "\n")
+        print(f"  \033[33m[bus] {from_agent} → {to_agent}: {content[:50]}\033[0m")
+
+    def read_inbox(self, agent: str) -> list[dict[str, Any]]:
+        with self._lock:
+            inbox = self._inbox_path(agent)
+            if not inbox.exists():
+                return []
+            lines = inbox.read_text(encoding="utf-8").splitlines()
+            msgs = [json.loads(line) for line in lines if line.strip()]
+            inbox.unlink()
+            return msgs
+
+    def has_inbox(self, agent: str) -> bool:
+        with self._lock:
+            inbox = self._inbox_path(agent)
+            return inbox.exists() and inbox.stat().st_size > 0
+
+
+BUS = MessageBus()

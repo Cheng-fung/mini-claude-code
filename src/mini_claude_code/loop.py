@@ -1,3 +1,4 @@
+import json
 from typing import Any, cast
 
 from anthropic.types import ToolUseBlock
@@ -30,6 +31,7 @@ from mini_claude_code.tasks import (
     should_run_background,
     start_background_task,
 )
+from mini_claude_code.team import BUS
 from mini_claude_code.tools.registry import TODO_TOOL, TOOL_HANDLERS, TOOLS
 
 
@@ -76,6 +78,19 @@ def _inject_notifications_to_last_user(messages: list[dict[str, Any]]) -> None:
     print(f"  \033[32m[inject] {len(notifications)} background notification(s)\033[0m")
 
 
+def _inject_inbox_messages(messages: list[dict[str, Any]], inbox: list[dict[str, Any]]) -> None:
+    inbox_text  = "[Inbox]\n" + "\n".join(f"From {m['from']}: {m['content']}" for m in inbox)
+    if messages and messages[-1]["role"] == "user":
+        content = messages[-1]["content"]
+        if isinstance(content, str):
+            messages[-1]["content"] += "\n\n" + inbox_text
+        elif isinstance(content, list):
+            content.append({"type": "text", "text": inbox_text })
+    else:
+        messages.append({"role": "user", "content": inbox_text })
+    print(f"  \033[33m[inbox] injected {len(inbox)} message(s)\033[0m")
+
+
 def _create_run_call_model(state: RecoveryState, system, messages, tools, max_tokens):
     return lambda: client.messages.create(
         model=state.current_model,
@@ -101,6 +116,10 @@ def agent_loop(messages: list[dict[str, Any]], context: PromptContext) -> None:
     if fired:
         _inject_cron_jobs(messages, fired)
 
+    inbox = BUS.read_inbox("lead")
+    if inbox:
+        _inject_inbox_messages(messages, inbox)
+
     if not messages:
         return
 
@@ -120,6 +139,11 @@ def agent_loop(messages: list[dict[str, Any]], context: PromptContext) -> None:
         fired = consume_cron_queue()
         if fired:
             _inject_cron_jobs(messages, fired)
+
+        inbox = BUS.read_inbox("lead")
+        if inbox:
+            _inject_inbox_messages(messages, inbox)
+
         pre_compress = messages.copy()
         prepare_context(messages)
         try:

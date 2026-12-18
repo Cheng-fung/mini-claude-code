@@ -14,5 +14,5 @@ wheels/
 .task_outputs/
 .memory/
 .tasks/
-
 .scheduled_tasks.json
+.mailboxes/

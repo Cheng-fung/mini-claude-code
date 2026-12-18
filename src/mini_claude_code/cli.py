@@ -6,6 +6,8 @@ import threading
 import time
 from typing import Any
 
+from mini_claude_code.team import BUS
+
 try:
     import readline
 
@@ -19,6 +21,9 @@ except ImportError:
 from mini_claude_code.loop import agent_loop, update_context
 from mini_claude_code.safety import HookEvent, trigger_hooks
 from mini_claude_code.tasks import has_cron_queue, start_cron_scheduler
+from prompt_toolkit import PromptSession
+from prompt_toolkit.formatted_text import ANSI
+from prompt_toolkit.patch_stdout import patch_stdout
 
 agent_lock = threading.Lock()
 
@@ -54,12 +59,12 @@ def run_agent_turn_locked(history: list[dict[str, Any]], user_query: str | None 
 def queue_processor_loop(history: list[dict[str, Any]]) -> None:
     while True:
         time.sleep(0.2)
-        if not has_cron_queue():
+        if not has_cron_queue() and not BUS.has_inbox('lead'):
             continue
         if not agent_lock.acquire(blocking=False):
             continue
         try:
-            if not has_cron_queue():
+            if not has_cron_queue() and not BUS.has_inbox('lead'):
                 continue
             print("\n  \033[35m[queue processor] delivering scheduled work\033[0m")
             run_agent_turn_locked(history)
@@ -72,20 +77,22 @@ def queue_processor_loop(history: list[dict[str, Any]]) -> None:
 def main():
     history: list[dict[str, Any]] = []
     start_cron_scheduler()
+    session = PromptSession()
     threading.Thread(target=queue_processor_loop, args=(history,), daemon=True).start()
-    print("[queue processor] started")
+    print("\033[35m[queue processor] started\033[0m")
 
-    while True:
-        try:
-            user_input = input("\033[36mmini-cc >> \033[0m")
-        except EOFError, KeyboardInterrupt:
-            break
+    with patch_stdout(raw=True):
+        while True:
+            try:
+                user_input = session.prompt(ANSI("\033[36mmini-cc >> \033[0m"))
+            except EOFError, KeyboardInterrupt:
+                break
 
-        if not user_input.strip():
-            continue
+            if not user_input.strip():
+                continue
 
-        if user_input.strip().lower() in ("exit", "q"):
-            break
+            if user_input.strip().lower() in ("exit", "q"):
+                break
 
-        with agent_lock:
-            run_agent_turn_locked(history, user_input)
+            with agent_lock:
+                run_agent_turn_locked(history, user_input)
