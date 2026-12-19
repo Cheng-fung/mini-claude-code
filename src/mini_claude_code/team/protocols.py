@@ -29,6 +29,29 @@ class ProtocolState:
 pending_requests: dict[str, ProtocolState] = {}
 _protocol_lock = threading.Lock()
 
+REQUEST_TTL_SECONDS = 3600   # 超过 1 小时的旧记录清理
+MAX_TRACKED_REQUESTS = 500   # 兜底最大保留条数
+
+
+def _prune_requests_locked() -> None:
+    """调用前必须已持有 _protocol_lock：清理过期与超量记录。"""
+    now = time.time()
+    expired = [
+        req_id
+        for req_id, state in pending_requests.items()
+        if now - state.created_at > REQUEST_TTL_SECONDS
+    ]
+    for req_id in expired:
+        pending_requests.pop(req_id, None)
+
+    # 若仍超过上限，按插入顺序优先淘汰最老的已完成记录，再淘汰最老记录
+    while len(pending_requests) > MAX_TRACKED_REQUESTS:
+        finished_id = next(
+            (k for k, v in pending_requests.items() if v.status != ProtocolStatus.PENDING),
+            None,
+        )
+        pending_requests.pop(finished_id or next(iter(pending_requests)), None)
+
 
 def new_request_id() -> str:
     return f"req_{random.randint(0, 999999):06d}"
@@ -75,6 +98,7 @@ def consume_lead_inbox(route_protocol: bool = True) -> list[dict[str, Any]]:
 
 def submit_plan(from_name: str, plan: str) -> str:
     with _protocol_lock:
+        _prune_requests_locked()
         req_id = new_request_id()
         pending_requests[req_id] = ProtocolState(
             request_id=req_id,
@@ -97,6 +121,7 @@ def submit_plan(from_name: str, plan: str) -> str:
 
 def run_request_shutdown(teammate: str) -> str:
     with _protocol_lock:
+        _prune_requests_locked()
         req_id = new_request_id()
         pending_requests[req_id] = ProtocolState(
             request_id=req_id, type="shutdown", sender="lead", target=teammate

@@ -67,7 +67,8 @@ def queue_processor_loop(history: list[dict[str, Any]]) -> None:
         try:
             if not has_cron_queue() and not BUS.has_inbox('lead'):
                 continue
-            print("\n  \033[35m[queue processor] delivering scheduled work\033[0m")
+            reason = "scheduled work" if has_cron_queue() else "inbox messages"
+            print(f"\n  \033[35m[queue processor] delivering {reason}\033[0m")
             run_agent_turn_locked(history)
         except Exception as e:
             print(f"Error: {e}")
@@ -77,6 +78,7 @@ def queue_processor_loop(history: list[dict[str, Any]]) -> None:
 
 def main():
     history: list[dict[str, Any]] = []
+    BUS.clear_all()
     start_cron_scheduler()
     session = PromptSession()
     threading.Thread(target=queue_processor_loop, args=(history,), daemon=True).start()

@@ -1,8 +1,20 @@
 import threading
+import re
 from collections.abc import Callable
 from typing import Any
 
 from mini_claude_code.tools import BASH_TOOL
+
+_SLOW_CMD_PATTERNS = [
+    re.compile(p)
+    for p in (
+        r"\b(?:pip|uv|npm|pnpm|yarn|cargo|brew|apt|choco)\s+(?:install|add|sync|build|test)\b",
+        r"\bdocker\s+(?:build|pull|push|compose\s+up)\b",
+        r"\b(?:pytest|jest|vitest|mocha|ctest|mvn|gradle|make|cmake|ninja)\b",
+        r"\bpython(?:\.exe)?\s+-m\s+(?:pytest|unittest|pip)\b",
+        r"\b(?:deploy|compile)\b",
+    )
+]
 
 _bg_counter: int = 0
 background_tasks: dict[str, dict[str, str]] = {}
@@ -14,24 +26,7 @@ def is_slow_operation(tool_name: str, tool_input: dict[str, Any]) -> bool:
     if tool_name != BASH_TOOL["name"]:
         return False
     cmd = str(tool_input.get("command", "")).lower()
-    commands = [
-        "install",
-        "build",
-        "test",
-        "deploy",
-        "compile",
-        "docker build",
-        "pip install",
-        "npm install",
-        "cargo build",
-        "pytest",
-        "make",
-        "uv sync",
-    ]
-    for c in commands:
-        if c in cmd:
-            return True
-    return False
+    return any(p.search(cmd) for p in _SLOW_CMD_PATTERNS)
 
 
 def should_run_background(tool_name: str, tool_input: dict[str, Any]) -> bool:

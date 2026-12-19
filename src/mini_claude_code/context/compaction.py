@@ -137,6 +137,7 @@ def snip_compact(messages: list[dict[str, Any]], max_messages: int = 50) -> list
     if head_end >= tail_start:
         return messages
     snipped = tail_start - head_end
+    print(f"  \033[90m[snip compact] trimmed {snipped} middle messages\033[0m")
     notice = f"[snipped {snipped} messages]"
 
     # 按左侧最后一条消息的角色决定“合并”还是“插入”，保证左右严格交替

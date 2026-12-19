@@ -40,6 +40,19 @@ class MessageBus:
                 f.write(json.dumps(msg, ensure_ascii=False) + "\n")
         print(f"  \033[33m[bus] {from_agent} → {to_agent}: ({msg_type}) {content[:50]}\033[0m")
 
+    def clear_inbox(self, agent: str) -> None:
+        with self._lock:
+            inbox = self._inbox_path(agent)
+            if inbox.exists():
+                inbox.unlink()
+
+    def clear_all(self) -> None:
+        with self._lock:
+            if not MAILBOX_DIR.exists():
+                return
+            for path in MAILBOX_DIR.glob("*.jsonl"):
+                path.unlink(missing_ok=True)
+
     def read_inbox(self, agent: str) -> list[dict[str, Any]]:
         with self._lock:
             inbox = self._inbox_path(agent)

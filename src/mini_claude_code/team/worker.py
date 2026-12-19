@@ -28,6 +28,7 @@ active_teammates: dict[str, bool] = {}
 _team_lock = threading.Lock()
 IDLE_POLL_INTERVAL = 5
 IDLE_TIMEOUT = 60
+MAX_WORK_ROUNDS = 25
 
 
 class TeamTool(TypedDict):
@@ -189,6 +190,8 @@ def spawn_teammate_thread(name: str, role: str, prompt: str) -> str:
             return f"Teammate: {name} already exists."
         active_teammates[name] = True
 
+    BUS.clear_inbox(name)
+
     system = "\n".join(
         [
             f"You are '{name}', a {role}.",
@@ -197,13 +200,15 @@ def spawn_teammate_thread(name: str, role: str, prompt: str) -> str:
             "Use tools to complete tasks. Send results via send_message to 'lead'. ",
             "Use submit_plan when asked to submit a plan for approval. ",
             "You can list, claim, and complete tasks on the shared task board. ",
-            "If a task has a worktree, your bash/read_file/write_file tools automatically run inside that worktree directory.",
+            "If a task has a worktree, your bash/read_file/write_file tools automatically run inside that worktree directory. ",
+            "After finishing a claimed task, ALWAYS call complete_task(task_id) and send_message to 'lead' before stopping.",
         ]
     )
 
     def run():
         wt_ctx: dict[str, Path | None] = {"path": None}
         messages: list[dict[str, Any]] = [{"role": "user", "content": prompt}]
+        reported_to_lead = False
 
         def _run_bash(command: str, run_in_background: bool = False) -> str:
             return run_bash(command, run_in_background=run_in_background, cwd=wt_ctx["path"])
@@ -215,7 +220,10 @@ def spawn_teammate_thread(name: str, role: str, prompt: str) -> str:
             return run_write(path, content, cwd=wt_ctx["path"])
 
         def _run_send_message(to: str, content: str) -> str:
+            nonlocal reported_to_lead
             BUS.send(name, to, content)
+            if to == "lead":
+                reported_to_lead = True
             return "Sent"
 
         def _run_submit_plan(plan: str):
@@ -249,7 +257,7 @@ def spawn_teammate_thread(name: str, role: str, prompt: str) -> str:
             while True:
                 _ensure_identity(messages, name, role)
                 should_shutdown = False
-                for _ in range(10):
+                for _ in range(MAX_WORK_ROUNDS):
                     inbox = BUS.read_inbox(name)
                     if inbox:
                         should_stop, _ = _process_teammate_inbox(
@@ -297,19 +305,20 @@ def spawn_teammate_thread(name: str, role: str, prompt: str) -> str:
                 idle_result = idle_poll(name=name, messages=messages, wt_ctx=wt_ctx)
                 if idle_result in ("shutdown", "timeout"):
                     break
+                reported_to_lead = False
         finally:
-            summary = "Done."
-            for msg in reversed(messages):
-                if msg["role"] == "assistant" and isinstance(msg["content"], list):
-                    for b in msg["content"]:
-                        if getattr(b, "type", None) == "text":
-                            summary = b.text
-                            break
-                    else:
-                        continue
-                    break
-
-            BUS.send(from_agent=name, to_agent="lead", content=summary, msg_type="result")
+            if not reported_to_lead:
+                summary = "Done."
+                for msg in reversed(messages):
+                    if msg["role"] == "assistant" and isinstance(msg["content"], list):
+                        for b in msg["content"]:
+                            if getattr(b, "type", None) == "text":
+                                summary = b.text
+                                break
+                        else:
+                            continue
+                        break
+                BUS.send(from_agent=name, to_agent="lead", content=summary, msg_type="result")
             with _team_lock:
                 active_teammates.pop(name, None)
             print(f"  \033[32m[teammate] {name} finished\033[0m")
