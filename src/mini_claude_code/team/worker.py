@@ -2,17 +2,19 @@ import json
 import threading
 import time
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any, Literal, TypedDict
 
 from anthropic.types import ToolUseBlock
 
-from mini_claude_code.config import MAX_TOKENS, MODEL, client
+from mini_claude_code.config import MAX_TOKENS, MODEL, WORKTREES_DIR, client
 from mini_claude_code.prompt import PROMPT_SECTIONS
 from mini_claude_code.tasks import (
     CLAIM_TASK_TOOL,
     COMPLETE_TASK_TOOL,
     LIST_TASKS_TOOL,
     claim_task,
+    load_task,
     run_claim_task,
     run_complete_task,
     run_list_tasks,
@@ -55,11 +57,7 @@ _SUB_TOOLS = [
     COMPLETE_TASK_TOOL,
 ]
 _SUB_HANDLERS: dict[str, Callable[..., str]] = {
-    BASH_TOOL["name"]: run_bash,
-    READ_TOOL["name"]: run_read,
-    WRITE_TOOL["name"]: run_write,
     LIST_TASKS_TOOL["name"]: run_list_tasks,
-    COMPLETE_TASK_TOOL["name"]: run_complete_task,
 }
 
 SPAWN_TEAMMATE_TOOL: TeamTool = {
@@ -143,7 +141,9 @@ def _ensure_identity(messages: list[dict[str, Any]], name: str, role: str) -> No
         messages.insert(0, {"role": "user", "content": identity_text})
 
 
-def idle_poll(name: str, messages: list[dict[str, Any]]) -> Literal["work", "shutdown", "timeout"]:
+def idle_poll(
+    name: str, messages: list[dict[str, Any]], wt_ctx: dict[str, Path | None]
+) -> Literal["work", "shutdown", "timeout"]:
     for _ in range(max(1, int(IDLE_TIMEOUT // IDLE_POLL_INTERVAL))):
         time.sleep(IDLE_POLL_INTERVAL)
         inbox = BUS.read_inbox(name)
@@ -162,9 +162,17 @@ def idle_poll(name: str, messages: list[dict[str, Any]]) -> Literal["work", "shu
             task = unclaimed[0]
             result = claim_task(task.id, owner=name)
             if "Claimed" in result:
+                if task.worktree:
+                    wt_path = WORKTREES_DIR / task.worktree
+                    wt_ctx["path"] = wt_path
+                else:
+                    wt_ctx["path"] = None
                 _inject_text(
                     messages,
-                    f"<auto-claimed>Task {task.id}: {task.subject}\n{task.description}</auto-claimed>",
+                    (
+                        f"<auto-claimed>Task {task.id}: {task.subject}\n{task.description}</auto-claimed>"
+                        f"{f'\n{wt_ctx["path"]}' if wt_ctx['path'] else ''}"
+                    ),
                 )
                 print(f"  \033[32m[idle] {name} auto-claimed: {task.subject}\033[0m")
                 return "work"
@@ -188,12 +196,23 @@ def spawn_teammate_thread(name: str, role: str, prompt: str) -> str:
             f"{PROMPT_SECTIONS['workspace']}",
             "Use tools to complete tasks. Send results via send_message to 'lead'. ",
             "Use submit_plan when asked to submit a plan for approval. ",
-            "You can list, claim, and complete tasks on the shared task board.",
+            "You can list, claim, and complete tasks on the shared task board. ",
+            "If a task has a worktree, your bash/read_file/write_file tools automatically run inside that worktree directory.",
         ]
     )
 
     def run():
+        wt_ctx: dict[str, Path | None] = {"path": None}
         messages: list[dict[str, Any]] = [{"role": "user", "content": prompt}]
+
+        def _run_bash(command: str, run_in_background: bool = False) -> str:
+            return run_bash(command, run_in_background=run_in_background, cwd=wt_ctx["path"])
+
+        def _run_read(path: str, limit: int | None = None) -> str:
+            return run_read(path, limit=limit, cwd=wt_ctx["path"])
+
+        def _run_write(path: str, content: str) -> str:
+            return run_write(path, content, cwd=wt_ctx["path"])
 
         def _run_send_message(to: str, content: str) -> str:
             BUS.send(name, to, content)
@@ -203,13 +222,27 @@ def spawn_teammate_thread(name: str, role: str, prompt: str) -> str:
             return submit_plan(name, plan)
 
         def _run_claim_task(task_id: str):
-            return run_claim_task(task_id, owner=name)
+            result = run_claim_task(task_id, owner=name)
+            if "Claimed" in result:
+                task = load_task(task_id)
+                wt_ctx["path"] = (WORKTREES_DIR / task.worktree) if task.worktree else None
+            return result
+
+        def _run_complete_task(task_id: str):
+            result = run_complete_task(task_id)
+            if "Completed" in result:
+                wt_ctx["path"] = None
+            return result
 
         sub_handlers = {
             **_SUB_HANDLERS,
+            BASH_TOOL["name"]: _run_bash,
+            READ_TOOL["name"]: _run_read,
+            WRITE_TOOL["name"]: _run_write,
             SEND_MESSAGE_TOOL["name"]: _run_send_message,
             SUBMIT_PLAN_TOOL["name"]: _run_submit_plan,
             CLAIM_TASK_TOOL["name"]: _run_claim_task,
+            COMPLETE_TASK_TOOL["name"]: _run_complete_task,
         }
 
         try:
@@ -261,7 +294,7 @@ def spawn_teammate_thread(name: str, role: str, prompt: str) -> str:
                 if should_shutdown:
                     break
 
-                idle_result = idle_poll(name=name, messages=messages)
+                idle_result = idle_poll(name=name, messages=messages, wt_ctx=wt_ctx)
                 if idle_result in ("shutdown", "timeout"):
                     break
         finally:

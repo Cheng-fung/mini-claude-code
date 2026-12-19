@@ -14,6 +14,8 @@ from mini_claude_code.team import (
     PROTOCOL_TOOLS,
     TEAM_TOOL_HANDLERS,
     TEAM_TOOLS,
+    WORKTREE_TOOL_HANDLERS,
+    WORKTREE_TOOLS,
 )
 from mini_claude_code.tools import (
     BASH_TOOL,
@@ -44,6 +46,7 @@ TOOLS = [
     *CRON_TOOLS,
     *TEAM_TOOLS,
     *PROTOCOL_TOOLS,
+    *WORKTREE_TOOLS,
 ]
 
 TOOL_HANDLERS: dict[str, Callable[..., str]] = {
@@ -59,4 +62,5 @@ TOOL_HANDLERS: dict[str, Callable[..., str]] = {
     **CRON_TOOL_HANDLERS,
     **TEAM_TOOL_HANDLERS,
     **PROTOCOL_TOOL_HANDLERS,
+    **WORKTREE_TOOL_HANDLERS,
 }

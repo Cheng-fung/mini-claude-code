@@ -1,5 +1,6 @@
 import locale
 import subprocess
+from pathlib import Path
 
 from mini_claude_code.config import WORKDIR
 
@@ -27,18 +28,17 @@ def _decode_output(data: bytes) -> str:
         return data.decode(locale.getpreferredencoding(False), errors="replace")
 
 
-def run_bash(command: str, run_in_background: bool = False) -> str:
+def run_bash(command: str, run_in_background: bool = False, cwd: Path | None = None) -> str:
     timeout = 120
     try:
         r = subprocess.run(
             command,
             check=False,
             shell=True,
-            cwd=WORKDIR,
+            cwd=cwd or WORKDIR,
             capture_output=True,
             timeout=timeout,
         )
-        # out: str = (r.stdout + r.stderr).strip()
         out: str = (_decode_output(r.stdout) + _decode_output(r.stderr)).strip()
         return out[:50000] if out else "(no output)"
     except subprocess.TimeoutExpired:

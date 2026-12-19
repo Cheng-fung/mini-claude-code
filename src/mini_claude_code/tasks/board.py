@@ -9,6 +9,8 @@ from pathlib import Path
 from mini_claude_code.config import TASKS_DIR
 
 _task_lock = threading.Lock()
+
+
 class TaskStatus(StrEnum):
     PENDING = "pending"
     IN_PROGRESS = "in_progress"
@@ -23,6 +25,7 @@ class Task:
     status: TaskStatus
     blocked_by: list[str]
     owner: str | None = None
+    worktree: str | None = None
 
 
 def _task_path(task_id: str) -> Path:
@@ -139,15 +142,21 @@ def complete_task(task_id: str) -> str:
     print(f"  \033[33m[unblocked] {', '.join(unblocked)}\033[0m")
     return msg + f"\nUnblocked: {', '.join(unblocked)}"
 
+
 def scan_unclaimed_tasks() -> list[Task]:
     with _task_lock:
         tasks = list_tasks()
         return [
-            t
-            for t in tasks
-            if t.status == TaskStatus.PENDING and not t.owner and can_start(t.id)
+            t for t in tasks if t.status == TaskStatus.PENDING and not t.owner and can_start(t.id)
         ]
 
+
+def bind_task_to_worktree(task_id: str, worktree_name: str) -> None:
+    with _task_lock:
+        task = load_task(task_id)
+        task.worktree = worktree_name
+        save_task(task)
+    print(f"  \033[33m[bind] {task.subject} → worktree:{worktree_name}\033[0m")
 
 
 CREATE_TASK_TOOL = {
@@ -201,7 +210,7 @@ def run_list_tasks() -> str:
         deps = f" (Blocked by: {', '.join(task.blocked_by)})" if task.blocked_by else ""
         owner = f" [{task.owner}]" if task.owner else ""
         lines.append(
-            f"  {icons.get(task.status)} {task.id}: {task.subject} [{task.status}]{owner}{deps}"
+            f"  {icons.get(task.status)} {task.id}: {task.subject} [{task.status}]{owner}{deps}{f' (wt:{task.worktree})' if task.worktree else ''}"
         )
     return "\n".join(lines)
 

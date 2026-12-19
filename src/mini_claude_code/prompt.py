@@ -54,6 +54,11 @@ PROMPT_SECTIONS: dict[str, str] = {
         "and exit on idle timeout or request_shutdown. "
         "Use request_plan and review_plan to approve or reject teammate plans by request_id."
     ),
+    "worktree": (
+        "For isolated parallel development, use create_worktree to create a dedicated git worktree "
+        "(optionally bound to a task_id), keep_worktree to preserve a branch for review, "
+        "and remove_worktree to clean up after verifying no uncommitted or unmerged work will be lost."
+    ),
     "skills": "Use load_skill to get full details when needed.",
     "memory": "Relevant memories may be injected into the user message. Respect user preferences from memory.",
 }
@@ -96,6 +101,8 @@ def _collect_sections(context: PromptContext) -> list[tuple[str, str]]:
         sections.append(("cron", PROMPT_SECTIONS["cron"]))
     if "spawn_teammate" in enabled_tools:
         sections.append(("team", PROMPT_SECTIONS["team"]))
+    if "create_worktree" in enabled_tools:
+        sections.append(("worktree", PROMPT_SECTIONS["worktree"]))
     skills = context.get("skills") or None
     if skills is not None and "load_skill" in enabled_tools:
         sections.append(("skills", f"Skills available:\n{skills}\n{PROMPT_SECTIONS['skills']}"))

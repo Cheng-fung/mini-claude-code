@@ -4,9 +4,10 @@ from pathlib import Path
 from mini_claude_code.config import WORKDIR
 
 
-def safe_path(p: str) -> Path:
-    path = (WORKDIR / p).resolve()
-    if not path.is_relative_to(WORKDIR):
+def safe_path(p: str, cwd: Path | None = None) -> Path:
+    base = (cwd or WORKDIR).resolve()
+    path = (base / p).resolve()
+    if not path.is_relative_to(base):
         raise ValueError(f"Path escapes workspace: {p}")
     return path
 
@@ -29,9 +30,9 @@ READ_TOOL = {
 }
 
 
-def run_read(path: str, limit: int | None = None) -> str:
+def run_read(path: str, limit: int | None = None, cwd: Path | None = None) -> str:
     try:
-        lines = safe_path(path).read_text(encoding="utf-8", errors="replace").splitlines()
+        lines = safe_path(path, cwd).read_text(encoding="utf-8", errors="replace").splitlines()
         if limit and limit < len(lines):
             lines = lines[:limit] + [f"{len(lines) - limit} more lines"]
         return "\n".join(lines)
@@ -57,9 +58,9 @@ WRITE_TOOL = {
 }
 
 
-def run_write(path: str, content: str) -> str:
+def run_write(path: str, content: str, cwd: Path | None = None) -> str:
     try:
-        file_path = safe_path(path)
+        file_path = safe_path(path, cwd)
         file_path.parent.mkdir(parents=True, exist_ok=True)
         file_path.write_text(content, encoding="utf-8")
         return f"Wrote {len(content)} bytes to {path}"
@@ -88,9 +89,9 @@ EDIT_TOOL = {
 }
 
 
-def run_edit(path: str, old_text: str, new_text: str) -> str:
+def run_edit(path: str, old_text: str, new_text: str, cwd: Path | None = None) -> str:
     try:
-        file_path = safe_path(path)
+        file_path = safe_path(path, cwd)
         text = file_path.read_text(encoding="utf-8", errors="replace")
         if old_text not in text:
             return f"Error: text not found in {path}"
