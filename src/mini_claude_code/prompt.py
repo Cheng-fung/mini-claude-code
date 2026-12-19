@@ -48,10 +48,11 @@ PROMPT_SECTIONS: dict[str, str] = {
         "or one-shot scheduled prompts (5-field cron: minute hour dom month dow)."
     ),
     "team": (
-        "For parallel workstreams, use spawn_teammate to launch background teammate agents, "
+        "For parallel workstreams, use spawn_teammate to launch autonomous background teammate agents, "
         "send_message to communicate with them, and check_inbox to read teammate updates. "
-        "Use request_plan and review_plan to approve or reject teammate plans by request_id, "
-        "and request_shutdown to stop teammates gracefully when finished."
+        "Teammates can list, auto-claim, and complete unblocked tasks from the task board while idle, "
+        "and exit on idle timeout or request_shutdown. "
+        "Use request_plan and review_plan to approve or reject teammate plans by request_id."
     ),
     "skills": "Use load_skill to get full details when needed.",
     "memory": "Relevant memories may be injected into the user message. Respect user preferences from memory.",

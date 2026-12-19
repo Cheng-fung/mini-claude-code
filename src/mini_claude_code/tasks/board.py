@@ -1,5 +1,6 @@
 import json
 import random
+import threading
 import time
 from dataclasses import asdict, dataclass
 from enum import StrEnum
@@ -7,7 +8,7 @@ from pathlib import Path
 
 from mini_claude_code.config import TASKS_DIR
 
-
+_task_lock = threading.Lock()
 class TaskStatus(StrEnum):
     PENDING = "pending"
     IN_PROGRESS = "in_progress"
@@ -88,40 +89,65 @@ def can_start(task_id: str) -> bool:
 
 
 def claim_task(task_id: str, owner: str = "agent") -> str:
-    task = load_task(task_id)
-    if task.status != TaskStatus.PENDING:
-        return f"Task {task_id} is {task.status}, cannot claim"
-    if not can_start(task_id):
-        deps = [
-            dep
-            for dep in task.blocked_by
-            if not _task_path(dep).exists() or load_task(dep).status != TaskStatus.COMPLETED
-        ]
-        return f"Blocked by: {deps}"
-    task.owner = owner
-    task.status = TaskStatus.IN_PROGRESS
-    save_task(task)
-    print(f"  \033[36m[claim] {task.subject} → in_progress (owner: {owner})\033[0m")
-    return f"Claimed {task.id} ({task.subject})"
+    with _task_lock:
+        task = load_task(task_id)
+
+        if task.status != TaskStatus.PENDING:
+            return f"Task {task_id} is {task.status}, cannot claim"
+        if task.owner:
+            return f"Task {task_id} already owned by {task.owner}"
+        if not can_start(task_id):
+            deps = [
+                dep
+                for dep in task.blocked_by
+                if _task_path(dep).exists() and load_task(dep).status != TaskStatus.COMPLETED
+            ]
+            missing = [dep for dep in task.blocked_by if not _task_path(dep).exists()]
+            parts = []
+            if deps:
+                parts.append(f"Blocked by: {deps}")
+            if missing:
+                parts.append(f"missing deps: {missing}")
+            return "Cannot start — " + ", ".join(parts)
+
+        task.owner = owner
+        task.status = TaskStatus.IN_PROGRESS
+        save_task(task)
+        task_id = task.id
+        task_subject = task.subject
+    print(f"  \033[36m[claim] {task_subject} → in_progress (owner: {owner})\033[0m")
+    return f"Claimed {task_id} ({task_subject})"
 
 
 def complete_task(task_id: str) -> str:
-    task = load_task(task_id)
-    if task.status != TaskStatus.IN_PROGRESS:
-        return f"Task {task_id} is {task.status}, cannot complete"
-    task.status = TaskStatus.COMPLETED
-    save_task(task)
-    unblocked = [
-        t.subject
-        for t in list_tasks()
-        if t.status == TaskStatus.PENDING and task_id in t.blocked_by and can_start(t.id)
-    ]
-    print(f"  \033[32m[complete] {task.subject} ✓\033[0m")
-    msg = f"Completed {task.id} ({task.subject})"
+    with _task_lock:
+        task = load_task(task_id)
+        if task.status != TaskStatus.IN_PROGRESS:
+            return f"Task {task_id} is {task.status}, cannot complete"
+        task.status = TaskStatus.COMPLETED
+        save_task(task)
+        task_subject = task.subject
+        unblocked = [
+            t.subject
+            for t in list_tasks()
+            if t.status == TaskStatus.PENDING and task_id in t.blocked_by and can_start(t.id)
+        ]
+    print(f"  \033[32m[complete] {task_subject} ✓\033[0m")
+    msg = f"Completed {task_id} ({task_subject})"
     if not unblocked:
         return msg
     print(f"  \033[33m[unblocked] {', '.join(unblocked)}\033[0m")
     return msg + f"\nUnblocked: {', '.join(unblocked)}"
+
+def scan_unclaimed_tasks() -> list[Task]:
+    with _task_lock:
+        tasks = list_tasks()
+        return [
+            t
+            for t in tasks
+            if t.status == TaskStatus.PENDING and not t.owner and can_start(t.id)
+        ]
+
 
 
 CREATE_TASK_TOOL = {
@@ -211,9 +237,9 @@ CLAIM_TASK_TOOL = {
 }
 
 
-def run_claim_task(task_id: str) -> str:
+def run_claim_task(task_id: str, owner: str = "agent") -> str:
     try:
-        return claim_task(task_id, owner="agent")
+        return claim_task(task_id, owner)
     except FileNotFoundError:
         return f"Error: Task {task_id} not found"
     except ValueError:

@@ -18,12 +18,13 @@ try:
 except ImportError:
     pass
 
-from mini_claude_code.loop import agent_loop, update_context
-from mini_claude_code.safety import HookEvent, trigger_hooks
-from mini_claude_code.tasks import has_cron_queue, start_cron_scheduler
 from prompt_toolkit import PromptSession
 from prompt_toolkit.formatted_text import ANSI
 from prompt_toolkit.patch_stdout import patch_stdout
+
+from mini_claude_code.loop import agent_loop, update_context
+from mini_claude_code.safety import HookEvent, trigger_hooks
+from mini_claude_code.tasks import has_cron_queue, start_cron_scheduler
 
 agent_lock = threading.Lock()
 
