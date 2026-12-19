@@ -1,4 +1,3 @@
-import json
 from typing import Any, cast
 
 from anthropic.types import ToolUseBlock
@@ -31,7 +30,7 @@ from mini_claude_code.tasks import (
     should_run_background,
     start_background_task,
 )
-from mini_claude_code.team import BUS
+from mini_claude_code.team import consume_lead_inbox
 from mini_claude_code.tools.registry import TODO_TOOL, TOOL_HANDLERS, TOOLS
 
 
@@ -79,15 +78,23 @@ def _inject_notifications_to_last_user(messages: list[dict[str, Any]]) -> None:
 
 
 def _inject_inbox_messages(messages: list[dict[str, Any]], inbox: list[dict[str, Any]]) -> None:
-    inbox_text  = "[Inbox]\n" + "\n".join(f"From {m['from']}: {m['content']}" for m in inbox)
+    lines = []
+    for m in inbox:
+        req_id = m.get("metadata", {}).get("request_id", "")
+        msg_type = m.get("type", "message")
+        tag = f"[{msg_type} req:{req_id}]" if req_id else f"[{msg_type}]"
+        lines.append(
+            f"From {m['from']} {tag}: {m['content']}"
+        )
+    inbox_text = "[Inbox]\n" + "\n".join(lines)
     if messages and messages[-1]["role"] == "user":
         content = messages[-1]["content"]
         if isinstance(content, str):
             messages[-1]["content"] += "\n\n" + inbox_text
         elif isinstance(content, list):
-            content.append({"type": "text", "text": inbox_text })
+            content.append({"type": "text", "text": inbox_text})
     else:
-        messages.append({"role": "user", "content": inbox_text })
+        messages.append({"role": "user", "content": inbox_text})
     print(f"  \033[33m[inbox] injected {len(inbox)} message(s)\033[0m")
 
 
@@ -116,7 +123,7 @@ def agent_loop(messages: list[dict[str, Any]], context: PromptContext) -> None:
     if fired:
         _inject_cron_jobs(messages, fired)
 
-    inbox = BUS.read_inbox("lead")
+    inbox = consume_lead_inbox(route_protocol=True)
     if inbox:
         _inject_inbox_messages(messages, inbox)
 
@@ -140,7 +147,7 @@ def agent_loop(messages: list[dict[str, Any]], context: PromptContext) -> None:
         if fired:
             _inject_cron_jobs(messages, fired)
 
-        inbox = BUS.read_inbox("lead")
+        inbox = consume_lead_inbox(route_protocol=True)
         if inbox:
             _inject_inbox_messages(messages, inbox)
 

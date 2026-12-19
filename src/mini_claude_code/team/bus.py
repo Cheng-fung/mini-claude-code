@@ -2,7 +2,7 @@ import json
 import threading
 import time
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any
 
 from mini_claude_code.config import MAILBOX_DIR
 
@@ -22,7 +22,8 @@ class MessageBus:
         from_agent: str,
         to_agent: str,
         content: str,
-        msg_type: Literal["message", "result"] = "message",
+        msg_type: str = "message",
+        metadata: dict[str, Any] | None = None,
     ):
         with self._lock:
             msg = {
@@ -31,12 +32,13 @@ class MessageBus:
                 "content": content,
                 "type": msg_type,
                 "ts": time.time(),
+                "metadata": metadata or {},
             }
             MAILBOX_DIR.mkdir(parents=True, exist_ok=True)
             inbox = self._inbox_path(to_agent)
             with open(inbox, "a", encoding="utf-8") as f:
                 f.write(json.dumps(msg, ensure_ascii=False) + "\n")
-        print(f"  \033[33m[bus] {from_agent} → {to_agent}: {content[:50]}\033[0m")
+        print(f"  \033[33m[bus] {from_agent} → {to_agent}: ({msg_type}) {content[:50]}\033[0m")
 
     def read_inbox(self, agent: str) -> list[dict[str, Any]]:
         with self._lock:

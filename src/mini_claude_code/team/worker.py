@@ -1,5 +1,6 @@
 import json
 import threading
+import time
 from collections.abc import Callable
 from typing import Any, TypedDict
 
@@ -8,14 +9,14 @@ from anthropic.types import ToolUseBlock
 from mini_claude_code.config import MAX_TOKENS, MODEL, client
 from mini_claude_code.prompt import PROMPT_SECTIONS
 from mini_claude_code.team.bus import BUS
+from mini_claude_code.team.protocols import SUBMIT_PLAN_TOOL, consume_lead_inbox, submit_plan
 from mini_claude_code.tools import BASH_TOOL, READ_TOOL, WRITE_TOOL, run_bash, run_read, run_write
 
 active_teammates: dict[str, bool] = {}
 _team_lock = threading.Lock()
 
 
-def _inject_inbox(messages: list[dict[str, Any]], inbox: list[dict[str, Any]]) -> None:
-    text = f"<inbox>{json.dumps(inbox, ensure_ascii=False)}</inbox>"
+def _inject_text(messages: list[dict[str, Any]], text: str) -> None:
     if messages and messages[-1]["role"] == "user":
         content = messages[-1]["content"]
         if isinstance(content, str):
@@ -26,6 +27,42 @@ def _inject_inbox(messages: list[dict[str, Any]], inbox: list[dict[str, Any]]) -
         messages.append({"role": "user", "content": text})
 
 
+def _process_teammate_inbox(
+    name: str, inbox: list[dict[str, Any]], messages: list[dict[str, Any]]
+) -> tuple[bool, bool]:
+    non_protocol = []
+    has_new_input = False
+    for msg in inbox:
+        meta = msg.get("metadata", {})
+        if msg.get("type") == "shutdown_request":
+            req_id = meta.get("request_id")
+            BUS.send(
+                from_agent=name,
+                to_agent="lead",
+                msg_type="shutdown_response",
+                content="Shutting down gracefully.",
+                metadata={"request_id": req_id, "approve": True},
+            )
+            print(f"  \033[35m[protocol] {name} approved shutdown ({req_id})\033[0m")
+            return True, False
+        elif msg.get("type") == "plan_approval_response":
+            approve = meta.get("approve", False)
+            _inject_text(
+                messages,
+                "[Plan approved] Proceed with the task."
+                if approve
+                else f"[Plan rejected] Feedback: {msg['content']}",
+            )
+            has_new_input = True
+        else:
+            non_protocol.append(msg)
+
+    if non_protocol:
+        _inject_text(messages, f"<inbox>{json.dumps(non_protocol, ensure_ascii=False)}</inbox>")
+        has_new_input = True
+    return False, has_new_input
+
+
 class TeamTool(TypedDict):
     name: str
     description: str
@@ -34,7 +71,7 @@ class TeamTool(TypedDict):
 
 SEND_MESSAGE_TOOL: TeamTool = {
     "name": "send_message",
-    "description": "Send a message to a teammate via MessageBus.",
+    "description": "Send message to a teammate via MessageBus.",
     "input_schema": {
         "type": "object",
         "properties": {"to": {"type": "string"}, "content": {"type": "string"}},
@@ -42,7 +79,7 @@ SEND_MESSAGE_TOOL: TeamTool = {
     },
 }
 
-_SUB_TOOLS = [BASH_TOOL, WRITE_TOOL, READ_TOOL, SEND_MESSAGE_TOOL]
+_SUB_TOOLS = [BASH_TOOL, WRITE_TOOL, READ_TOOL, SEND_MESSAGE_TOOL, SUBMIT_PLAN_TOOL]
 _SUB_HANDLERS: dict[str, Callable[..., str]] = {
     BASH_TOOL["name"]: run_bash,
     READ_TOOL["name"]: run_read,
@@ -61,7 +98,8 @@ def spawn_teammate_thread(name: str, role: str, prompt: str) -> str:
             f"You are '{name}', a {role}.",
             f"{PROMPT_SECTIONS['environment']}",
             f"{PROMPT_SECTIONS['workspace']}",
-            "Use tools to complete tasks. Send results via send_message to 'lead'.",
+            "Use tools to complete tasks. Send results via send_message to 'lead'. ",
+            "Use submit_plan when asked to submit a plan for approval.",
         ]
     )
 
@@ -72,13 +110,25 @@ def spawn_teammate_thread(name: str, role: str, prompt: str) -> str:
             BUS.send(name, to, content)
             return "Sent"
 
-        sub_handlers = {**_SUB_HANDLERS, SEND_MESSAGE_TOOL["name"]: _run_send_message}
+        def _run_submit_plan(plan: str):
+            return submit_plan(name, plan)
+
+        sub_handlers = {
+            **_SUB_HANDLERS,
+            SEND_MESSAGE_TOOL["name"]: _run_send_message,
+            SUBMIT_PLAN_TOOL["name"]: _run_submit_plan,
+        }
 
         try:
-            for _ in range(10):
+            shutdown_requested = False
+            while not shutdown_requested:
                 inbox = BUS.read_inbox(name)
                 if inbox:
-                    _inject_inbox(messages, inbox)
+                    should_stop, _ = _process_teammate_inbox(
+                        name=name, inbox=inbox, messages=messages
+                    )
+                    if should_stop:
+                        break
 
                 try:
                     response = client.messages.create(
@@ -95,7 +145,20 @@ def spawn_teammate_thread(name: str, role: str, prompt: str) -> str:
                     block for block in response.content if block.type == "tool_use"
                 ]
                 if not tool_calls:
-                    break
+                    while not shutdown_requested:
+                        time.sleep(0.5)
+                        inbox = BUS.read_inbox(name)
+                        if not inbox:
+                            continue
+                        should_stop, has_new_input = _process_teammate_inbox(
+                            name=name, inbox=inbox, messages=messages
+                        )
+                        if should_stop:
+                            shutdown_requested = True
+                            break
+                        if has_new_input:
+                            break
+                    continue
 
                 results = []
                 for block in tool_calls:
@@ -121,7 +184,7 @@ def spawn_teammate_thread(name: str, role: str, prompt: str) -> str:
                         continue
                     break
 
-            BUS.send(name, "lead", summary, "result")
+            BUS.send(from_agent=name, to_agent="lead", content=summary, msg_type="result")
             with _team_lock:
                 active_teammates.pop(name, None)
             print(f"  \033[32m[teammate] {name} finished\033[0m")
@@ -147,7 +210,7 @@ SPAWN_TEAMMATE_TOOL: TeamTool = {
 
 CHECK_INBOX_TOOL: TeamTool = {
     "name": "check_inbox",
-    "description": "Check Lead's inbox for teammate messages.",
+    "description": "Check Lead's inbox. Routes protocol responses automatically.",
     "input_schema": {"type": "object", "properties": {}, "required": []},
 }
 
@@ -162,10 +225,16 @@ def run_send_message(to: str, content: str) -> str:
 
 
 def run_check_inbox() -> str:
-    msgs = BUS.read_inbox("lead")
+    msgs = consume_lead_inbox(route_protocol=True)
     if not msgs:
         return "(inbox empty)"
-    return "\n".join(f"  [{m['from']}] {m['content'][:200]}" for m in msgs)
+    lines = []
+    for m in msgs:
+        meta = m.get("metadata", {})
+        req_id = meta.get("request_id", "")
+        tag = f" [{m['type']} req:{req_id}]" if req_id else f" [{m['type']}]"
+        lines.append(f"  [{m['from']}]{tag} {m['content'][:200]}")
+    return "\n".join(lines)
 
 
 TEAM_TOOLS = [SPAWN_TEAMMATE_TOOL, SEND_MESSAGE_TOOL, CHECK_INBOX_TOOL]

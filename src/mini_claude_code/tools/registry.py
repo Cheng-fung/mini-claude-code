@@ -9,7 +9,12 @@ from mini_claude_code.tasks import (
     TASK_TOOL_HANDLERS,
     TASK_TOOLS,
 )
-from mini_claude_code.team import TEAM_TOOL_HANDLERS, TEAM_TOOLS
+from mini_claude_code.team import (
+    PROTOCOL_TOOL_HANDLERS,
+    PROTOCOL_TOOLS,
+    TEAM_TOOL_HANDLERS,
+    TEAM_TOOLS,
+)
 from mini_claude_code.tools import (
     BASH_TOOL,
     EDIT_TOOL,
@@ -38,6 +43,7 @@ TOOLS = [
     *TASK_TOOLS,
     *CRON_TOOLS,
     *TEAM_TOOLS,
+    *PROTOCOL_TOOLS,
 ]
 
 TOOL_HANDLERS: dict[str, Callable[..., str]] = {
@@ -52,4 +58,5 @@ TOOL_HANDLERS: dict[str, Callable[..., str]] = {
     **TASK_TOOL_HANDLERS,
     **CRON_TOOL_HANDLERS,
     **TEAM_TOOL_HANDLERS,
+    **PROTOCOL_TOOL_HANDLERS,
 }
