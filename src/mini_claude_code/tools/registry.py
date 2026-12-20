@@ -1,6 +1,8 @@
 from collections.abc import Callable
+from typing import Any
 
 from mini_claude_code.context import COMPACT_TOOL
+from mini_claude_code.mcp import MCP_TOOL_HANDLERS, MCP_TOOLS, get_mcp_tools_and_handlers
 from mini_claude_code.skills import LOAD_SKILL_TOOL, load_skill
 from mini_claude_code.subagent import TASK_TOOL, spawn_subagent
 from mini_claude_code.tasks import (
@@ -47,6 +49,7 @@ TOOLS = [
     *TEAM_TOOLS,
     *PROTOCOL_TOOLS,
     *WORKTREE_TOOLS,
+    *MCP_TOOLS,
 ]
 
 TOOL_HANDLERS: dict[str, Callable[..., str]] = {
@@ -63,4 +66,10 @@ TOOL_HANDLERS: dict[str, Callable[..., str]] = {
     **TEAM_TOOL_HANDLERS,
     **PROTOCOL_TOOL_HANDLERS,
     **WORKTREE_TOOL_HANDLERS,
+    **MCP_TOOL_HANDLERS,
 }
+
+
+def assemble_tool_pool() -> tuple[list[dict[str, Any]], dict[str, Callable[..., str]]]:
+    mcp_tools, mcp_handlers = get_mcp_tools_and_handlers()
+    return [*TOOLS, *mcp_tools], {**TOOL_HANDLERS, **mcp_handlers}

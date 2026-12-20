@@ -8,6 +8,7 @@ from typing import TypedDict
 
 from mini_claude_code.config import WORKDIR
 from mini_claude_code.context import read_memory_index
+from mini_claude_code.mcp import list_connected_mcp_servers
 from mini_claude_code.skills import list_skills
 
 
@@ -16,6 +17,7 @@ class PromptContext(TypedDict):
     workspace: str
     skills: str
     memories: str
+    mcp_servers: list[str]
 
 
 _ENVIRONMENT_TEXT = (
@@ -59,6 +61,10 @@ PROMPT_SECTIONS: dict[str, str] = {
         "(optionally bound to a task_id), keep_worktree to preserve a branch for review, "
         "and remove_worktree to clean up after verifying no uncommitted or unmerged work will be lost."
     ),
+    "mcp": (
+        "Use connect_mcp to connect external MCP servers (docs, deploy) and dynamically discover "
+        "tools prefixed with mcp__{server}__{tool}."
+    ),
     "skills": "Use load_skill to get full details when needed.",
     "memory": "Relevant memories may be injected into the user message. Respect user preferences from memory.",
 }
@@ -68,11 +74,13 @@ def build_context(enabled_tools: list[str]) -> PromptContext:
     raw_skills = list_skills()
     skills = raw_skills if raw_skills != "(no skills found)" else ""
     memories = read_memory_index()
+    mcp_servers = list_connected_mcp_servers()
     return {
         "enabled_tools": sorted(enabled_tools),
         "workspace": str(WORKDIR),
         "skills": skills,
         "memories": memories,
+        "mcp_servers": mcp_servers,
     }
 
 
@@ -103,13 +111,17 @@ def _collect_sections(context: PromptContext) -> list[tuple[str, str]]:
         sections.append(("team", PROMPT_SECTIONS["team"]))
     if "create_worktree" in enabled_tools:
         sections.append(("worktree", PROMPT_SECTIONS["worktree"]))
+    if "connect_mcp" in enabled_tools:
+        sections.append(("mcp", PROMPT_SECTIONS["mcp"]))
     skills = context.get("skills") or None
     if skills is not None and "load_skill" in enabled_tools:
         sections.append(("skills", f"Skills available:\n{skills}\n{PROMPT_SECTIONS['skills']}"))
     memories = context.get("memories") or None
     if memories is not None:
         sections.append(("memory", f"Memories available:\n{memories}\n{PROMPT_SECTIONS['memory']}"))
-
+    mcp_servers = context.get("mcp_servers") or []
+    if mcp_servers:
+        sections.append(("mcp_servers", f"Connected MCP servers: {', '.join(mcp_servers)}"))
     return sections
 
 

@@ -1,4 +1,4 @@
-from typing import Any, cast
+from typing import Any, Callable, cast
 
 from anthropic.types import ToolUseBlock
 
@@ -31,11 +31,11 @@ from mini_claude_code.tasks import (
     start_background_task,
 )
 from mini_claude_code.team import consume_lead_inbox
-from mini_claude_code.tools.registry import TODO_TOOL, TOOL_HANDLERS, TOOLS
+from mini_claude_code.tools.registry import TODO_TOOL, assemble_tool_pool
 
 
-def _execute_tool(block: ToolUseBlock) -> str:
-    handler = TOOL_HANDLERS.get(block.name)
+def _execute_tool(block: ToolUseBlock, handlers: dict[str, Callable[..., str]]) -> str:
+    handler = handlers.get(block.name)
     try:
         output = handler(**block.input) if handler else f"Unknown: {block.name}"
     except Exception as e:  # noqa: BLE001
@@ -83,9 +83,7 @@ def _inject_inbox_messages(messages: list[dict[str, Any]], inbox: list[dict[str,
         req_id = m.get("metadata", {}).get("request_id", "")
         msg_type = m.get("type", "message")
         tag = f"[{msg_type} req:{req_id}]" if req_id else f"[{msg_type}]"
-        lines.append(
-            f"From {m['from']} {tag}: {m['content']}"
-        )
+        lines.append(f"From {m['from']} {tag}: {m['content']}")
     inbox_text = "[Inbox]\n" + "\n".join(lines)
     if messages and messages[-1]["role"] == "user":
         content = messages[-1]["content"]
@@ -109,7 +107,8 @@ def _create_run_call_model(state: RecoveryState, system, messages, tools, max_to
 
 
 def update_context() -> PromptContext:
-    enabled_tools = [t["name"] for t in TOOLS]
+    tools, _ = assemble_tool_pool()
+    enabled_tools = [t["name"] for t in tools]
     return build_context(enabled_tools)
 
 
@@ -143,6 +142,8 @@ def agent_loop(messages: list[dict[str, Any]], context: PromptContext) -> None:
     system = get_system_prompt(context)
 
     while True:
+        tools, handlers = assemble_tool_pool()
+
         fired = consume_cron_queue()
         if fired:
             _inject_cron_jobs(messages, fired)
@@ -171,7 +172,7 @@ def agent_loop(messages: list[dict[str, Any]], context: PromptContext) -> None:
                     state=state,
                     system=system,
                     messages=request_messages,
-                    tools=TOOLS,
+                    tools=tools,
                     max_tokens=max_tokens,
                 ),
                 state=state,
@@ -268,15 +269,19 @@ def agent_loop(messages: list[dict[str, Any]], context: PromptContext) -> None:
 
             if should_run_background(block.name, block.input):
                 cmd = block.input.get("command", block.name)
+
+                def _create_runner(b, h: dict[str, Callable[..., str]]):
+                    return lambda: _execute_tool(b, h)
+
                 bg_id = start_background_task(
-                    block.id, cast(str, cmd), lambda b=block: _execute_tool(b)
+                    block.id, cast(str, cmd), _create_runner(block, handlers)
                 )
                 output = (
                     f"[Background task {bg_id} started] Command: {cmd}. "
                     "Result will be available when complete."
                 )
             else:
-                output = _execute_tool(block)
+                output = _execute_tool(block, handlers)
                 print(str(output)[:300])
 
             results.append({"type": "tool_result", "tool_use_id": block.id, "content": output})
