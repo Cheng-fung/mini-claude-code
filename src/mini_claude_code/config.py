@@ -27,3 +27,6 @@ TASKS_DIR = WORKDIR / ".tasks"
 CRON_STORE_PATH = WORKDIR / ".scheduled_tasks.json"
 MAILBOX_DIR = WORKDIR / ".mailboxes"
 WORKTREES_DIR = WORKDIR / ".worktrees"
+
+MCP_CONFIG_FILE_NAME = ".mcp.json"
+MCP_CONFIG_PATH = WORKDIR / MCP_CONFIG_FILE_NAME

@@ -1,23 +1,33 @@
 from mini_claude_code.mcp.client import (
     CONNECT_MCP_TOOL,
+    DISCONNECT_MCP_TOOL,
     MCP_TOOL_HANDLERS,
     MCP_TOOLS,
     MCPClient,
+    close_all_mcp_clients,
     connect_mcp,
+    disconnect_mcp,
     get_mcp_tools_and_handlers,
+    list_configured_mcp_servers,
     list_connected_mcp_servers,
+    load_mcp_config,
     mcp_clients,
     normalize_mcp_name,
 )
 
 __all__ = [
     "CONNECT_MCP_TOOL",
+    "DISCONNECT_MCP_TOOL",
     "MCP_TOOLS",
     "MCP_TOOL_HANDLERS",
     "MCPClient",
+    "close_all_mcp_clients",
     "connect_mcp",
+    "disconnect_mcp",
     "get_mcp_tools_and_handlers",
+    "list_configured_mcp_servers",
     "list_connected_mcp_servers",
+    "load_mcp_config",
     "mcp_clients",
     "normalize_mcp_name",
 ]

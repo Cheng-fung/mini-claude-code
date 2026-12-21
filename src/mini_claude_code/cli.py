@@ -7,6 +7,7 @@ import time
 from typing import Any
 
 from mini_claude_code.team import BUS
+from mini_claude_code.mcp import close_all_mcp_clients
 
 try:
     import readline
@@ -84,18 +85,21 @@ def main():
     threading.Thread(target=queue_processor_loop, args=(history,), daemon=True).start()
     print("\033[35m[queue processor] started\033[0m")
 
-    with patch_stdout(raw=True):
-        while True:
-            try:
-                user_input = session.prompt(ANSI("\033[36mmini-cc >> \033[0m"))
-            except EOFError, KeyboardInterrupt:
-                break
+    try:
+        with patch_stdout(raw=True):
+            while True:
+                try:
+                    user_input = session.prompt(ANSI("\033[36mmini-cc >> \033[0m"))
+                except EOFError, KeyboardInterrupt:
+                    break
 
-            if not user_input.strip():
-                continue
+                if not user_input.strip():
+                    continue
 
-            if user_input.strip().lower() in ("exit", "q"):
-                break
+                if user_input.strip().lower() in ("exit", "q"):
+                    break
 
-            with agent_lock:
-                run_agent_turn_locked(history, user_input)
+                with agent_lock:
+                    run_agent_turn_locked(history, user_input)
+    finally:
+        close_all_mcp_clients()

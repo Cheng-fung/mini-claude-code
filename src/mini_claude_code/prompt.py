@@ -6,9 +6,9 @@ import json
 import os
 from typing import TypedDict
 
-from mini_claude_code.config import WORKDIR
+from mini_claude_code.config import WORKDIR, MCP_CONFIG_FILE_NAME
 from mini_claude_code.context import read_memory_index
-from mini_claude_code.mcp import list_connected_mcp_servers
+from mini_claude_code.mcp import list_configured_mcp_servers, list_connected_mcp_servers
 from mini_claude_code.skills import list_skills
 
 
@@ -18,6 +18,7 @@ class PromptContext(TypedDict):
     skills: str
     memories: str
     mcp_servers: list[str]
+    available_mcp_servers: list[str]
 
 
 _ENVIRONMENT_TEXT = (
@@ -62,8 +63,8 @@ PROMPT_SECTIONS: dict[str, str] = {
         "and remove_worktree to clean up after verifying no uncommitted or unmerged work will be lost."
     ),
     "mcp": (
-        "Use connect_mcp to connect external MCP servers (docs, deploy) and dynamically discover "
-        "tools prefixed with mcp__{server}__{tool}."
+        f"Use connect_mcp to connect configured MCP servers from {MCP_CONFIG_FILE_NAME} and dynamically discover "
+        "tools prefixed with mcp__{server}__{tool}. Use disconnect_mcp when done."
     ),
     "skills": "Use load_skill to get full details when needed.",
     "memory": "Relevant memories may be injected into the user message. Respect user preferences from memory.",
@@ -73,14 +74,13 @@ PROMPT_SECTIONS: dict[str, str] = {
 def build_context(enabled_tools: list[str]) -> PromptContext:
     raw_skills = list_skills()
     skills = raw_skills if raw_skills != "(no skills found)" else ""
-    memories = read_memory_index()
-    mcp_servers = list_connected_mcp_servers()
     return {
         "enabled_tools": sorted(enabled_tools),
         "workspace": str(WORKDIR),
         "skills": skills,
-        "memories": memories,
-        "mcp_servers": mcp_servers,
+        "memories": read_memory_index(),
+        "available_mcp_servers": list_configured_mcp_servers(),
+        "mcp_servers": list_connected_mcp_servers(),
     }
 
 
@@ -119,9 +119,15 @@ def _collect_sections(context: PromptContext) -> list[tuple[str, str]]:
     memories = context.get("memories") or None
     if memories is not None:
         sections.append(("memory", f"Memories available:\n{memories}\n{PROMPT_SECTIONS['memory']}"))
-    mcp_servers = context.get("mcp_servers") or []
-    if mcp_servers:
-        sections.append(("mcp_servers", f"Connected MCP servers: {', '.join(mcp_servers)}"))
+    available_mcp = context.get("available_mcp_servers") or []
+    connected_mcp  = context.get("mcp_servers") or []
+    mcp_lines: list[str] = []
+    if available_mcp:
+        mcp_lines.append(f"Configured MCP servers ({MCP_CONFIG_FILE_NAME}): {', '.join(available_mcp)}")
+    if connected_mcp :
+        mcp_lines.append(f"Connected MCP servers: {', '.join(connected_mcp)}")
+    if mcp_lines:
+        sections.append(("mcp_servers", "\n".join(mcp_lines)))
     return sections
 
 
