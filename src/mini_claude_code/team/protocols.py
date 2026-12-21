@@ -29,8 +29,8 @@ class ProtocolState:
 pending_requests: dict[str, ProtocolState] = {}
 _protocol_lock = threading.Lock()
 
-REQUEST_TTL_SECONDS = 3600   # 超过 1 小时的旧记录清理
-MAX_TRACKED_REQUESTS = 500   # 兜底最大保留条数
+REQUEST_TTL_SECONDS = 3600  # 超过 1 小时的旧记录清理
+MAX_TRACKED_REQUESTS = 500  # 兜底最大保留条数
 
 
 def _prune_requests_locked() -> None:
@@ -64,7 +64,7 @@ def match_response(response_type: str, request_id: str, approve: bool):
             print(f"  \033[31m[protocol] unknown request_id: {request_id}\033[0m")
             return
         if (state.type == "shutdown" and response_type != "shutdown_response") or (
-            state.type == "plan_approval" and response_type != "plan_approval_response"
+                state.type == "plan_approval" and response_type != "plan_approval_response"
         ):
             print(
                 f"  \033[31m[protocol] type mismatch ({request_id}): expected {state.type}_response, got {response_type}\033[0m"
@@ -96,7 +96,7 @@ def consume_lead_inbox(route_protocol: bool = True) -> list[dict[str, Any]]:
     return msgs
 
 
-def submit_plan(from_name: str, plan: str) -> str:
+def submit_plan(from_name: str, plan: str) -> tuple[str, str]:
     with _protocol_lock:
         _prune_requests_locked()
         req_id = new_request_id()
@@ -116,7 +116,12 @@ def submit_plan(from_name: str, plan: str) -> str:
         metadata={"request_id": req_id},
     )
 
-    return f"Plan submitted ({req_id}). Waiting for approval..."
+    return req_id, f"Plan submitted ({req_id}). Waiting for approval..."
+
+
+def run_submit_plan(from_name: str, plan: str) -> str:
+    _, output = submit_plan(from_name, plan)
+    return output
 
 
 def run_request_shutdown(teammate: str) -> str:

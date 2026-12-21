@@ -23,7 +23,7 @@ scheduled_jobs: dict[str, CronJob] = {}
 cron_queue: list[CronJob] = []
 cron_lock = threading.Lock()
 _last_fired: dict[str, str] = {}
-_scheduler_started = False
+_scheduler_thread: threading.Thread | None = None
 
 
 def _cron_field_matches(field: str, value: int) -> bool:
@@ -144,7 +144,7 @@ def load_durable_jobs() -> None:
 
 
 def schedule_job(
-    cron: str, prompt: str, recurring: bool = True, durable: bool = True
+        cron: str, prompt: str, recurring: bool = True, durable: bool = True
 ) -> CronJob | str:
     err = validate_cron(cron)
     if err:
@@ -205,14 +205,14 @@ def cron_scheduler_loop() -> None:
 
 
 def start_cron_scheduler() -> None:
-    global _scheduler_started
-
-    with cron_lock:
-        if _scheduler_started:
-            return
-        _scheduler_started = True
+    global _scheduler_thread
     load_durable_jobs()
-    threading.Thread(target=cron_scheduler_loop, daemon=True).start()
+    with cron_lock:
+        if _scheduler_thread is not None and _scheduler_thread.is_alive():
+            return
+        t = threading.Thread(target=cron_scheduler_loop, daemon=True)
+        t.start()
+        _scheduler_thread = t
 
 
 def consume_cron_queue() -> list[CronJob]:
@@ -227,11 +227,16 @@ def has_cron_queue() -> bool:
         return len(cron_queue) > 0
 
 
+def list_cron_jobs() -> list[CronJob]:
+    with cron_lock:
+        return list(scheduled_jobs.values())
+
+
 def run_schedule_cron(
-    cron: str,
-    prompt: str,
-    recurring: bool = True,
-    durable: bool = True,
+        cron: str,
+        prompt: str,
+        recurring: bool = True,
+        durable: bool = True,
 ) -> str:
     result = schedule_job(cron, prompt, recurring, durable)
     if isinstance(result, str):
@@ -240,8 +245,7 @@ def run_schedule_cron(
 
 
 def run_list_crons() -> str:
-    with cron_lock:
-        jobs = list(scheduled_jobs.values())
+    jobs = list_cron_jobs()
     if not jobs:
         return "No cron jobs. Use schedule_cron to add one."
     return "\n".join(

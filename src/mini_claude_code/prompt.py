@@ -19,6 +19,7 @@ class PromptContext(TypedDict):
     memories: str
     mcp_servers: list[str]
     available_mcp_servers: list[str]
+    active_teammates: list[str]
 
 
 _ENVIRONMENT_TEXT = (
@@ -71,7 +72,7 @@ PROMPT_SECTIONS: dict[str, str] = {
 }
 
 
-def build_context(enabled_tools: list[str]) -> PromptContext:
+def build_context(enabled_tools: list[str], active_teammates: list[str] | None = None) -> PromptContext:
     raw_skills = list_skills()
     skills = raw_skills if raw_skills != "(no skills found)" else ""
     return {
@@ -81,6 +82,7 @@ def build_context(enabled_tools: list[str]) -> PromptContext:
         "memories": read_memory_index(),
         "available_mcp_servers": list_configured_mcp_servers(),
         "mcp_servers": list_connected_mcp_servers(),
+        "active_teammates": active_teammates or []
     }
 
 
@@ -119,15 +121,18 @@ def _collect_sections(context: PromptContext) -> list[tuple[str, str]]:
     memories = context.get("memories") or None
     if memories is not None:
         sections.append(("memory", f"Memories available:\n{memories}\n{PROMPT_SECTIONS['memory']}"))
-    available_mcp = context.get("available_mcp_servers") or []
-    connected_mcp  = context.get("mcp_servers") or []
+    available_mcp = context.get("available_mcp_servers")
+    connected_mcp = context.get("mcp_servers")
     mcp_lines: list[str] = []
     if available_mcp:
         mcp_lines.append(f"Configured MCP servers ({MCP_CONFIG_FILE_NAME}): {', '.join(available_mcp)}")
-    if connected_mcp :
+    if connected_mcp:
         mcp_lines.append(f"Connected MCP servers: {', '.join(connected_mcp)}")
     if mcp_lines:
         sections.append(("mcp_servers", "\n".join(mcp_lines)))
+    teammates = context.get("active_teammates")
+    if teammates:
+        sections.append(("active_teammates", f"Active teammates: {', '.join(teammates)}"))
     return sections
 
 

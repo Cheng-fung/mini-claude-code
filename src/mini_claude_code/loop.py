@@ -1,6 +1,6 @@
 from typing import Any, Callable, cast
 
-from anthropic.types import ToolUseBlock
+from anthropic.types import Message, ToolUseBlock
 
 from mini_claude_code.config import client
 from mini_claude_code.context import (
@@ -30,7 +30,7 @@ from mini_claude_code.tasks import (
     should_run_background,
     start_background_task,
 )
-from mini_claude_code.team import consume_lead_inbox
+from mini_claude_code.team import consume_lead_inbox, list_active_teammates
 from mini_claude_code.tools.registry import TODO_TOOL, assemble_tool_pool
 
 
@@ -96,23 +96,44 @@ def _inject_inbox_messages(messages: list[dict[str, Any]], inbox: list[dict[str,
     print(f"  \033[33m[inbox] injected {len(inbox)} message(s)\033[0m")
 
 
-def _create_run_call_model(state: RecoveryState, system, messages, tools, max_tokens):
-    return lambda: client.messages.create(
-        model=state.current_model,
-        system=system,
-        messages=messages,
-        tools=tools,
-        max_tokens=max_tokens,
-    )
+def _call_model_stream(
+        state: RecoveryState,
+        system: str,
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]],
+        max_tokens: int,
+        on_text: Callable[[str], None] | None = None,
+) -> Message:
+    with client.messages.stream(
+            model=state.current_model,
+            system=system,
+            messages=messages,
+            tools=tools,
+            max_tokens=max_tokens,
+    ) as stream:
+        streamed_any = False
+        try:
+            if on_text is not None:
+                for text in stream.text_stream:
+                    on_text(text)
+                    streamed_any = True
+            return stream.get_final_message()
+        finally:
+            if streamed_any and on_text is not None:
+                on_text("\n")
 
 
 def update_context() -> PromptContext:
     tools, _ = assemble_tool_pool()
     enabled_tools = [t["name"] for t in tools]
-    return build_context(enabled_tools)
+    return build_context(enabled_tools, list_active_teammates())
 
 
-def agent_loop(messages: list[dict[str, Any]], context: PromptContext) -> None:
+def agent_loop(
+        messages: list[dict[str, Any]],
+        context: PromptContext,
+        on_text: Callable[[str], None] | None = None,
+) -> None:
     state = RecoveryState()
     max_tokens = DEFAULT_MAX_TOKENS
 
@@ -135,8 +156,8 @@ def agent_loop(messages: list[dict[str, Any]], context: PromptContext) -> None:
     memory_msg = (
         messages[-1]
         if messages
-        and messages[-1].get("role") == "user"
-        and isinstance(messages[-1].get("content"), str)
+           and messages[-1].get("role") == "user"
+           and isinstance(messages[-1].get("content"), str)
         else None
     )
     system = get_system_prompt(context)
@@ -168,12 +189,13 @@ def agent_loop(messages: list[dict[str, Any]], context: PromptContext) -> None:
                     }
 
             response = with_retry(
-                _create_run_call_model(
+                lambda: _call_model_stream(
                     state=state,
                     system=system,
                     messages=request_messages,
                     tools=tools,
                     max_tokens=max_tokens,
+                    on_text=on_text,
                 ),
                 state=state,
             )
@@ -229,6 +251,9 @@ def agent_loop(messages: list[dict[str, Any]], context: PromptContext) -> None:
                 continue
             print("  \033[31m[max_tokens] recovery limit reached\033[0m")
             return
+
+        max_tokens = DEFAULT_MAX_TOKENS
+        state.has_escalated = False
 
         ai_msg = {"role": "assistant", "content": response.content}
         messages.append(ai_msg)
@@ -290,6 +315,7 @@ def agent_loop(messages: list[dict[str, Any]], context: PromptContext) -> None:
                 used_todo = True
 
         if compacted_now:
+            system = get_system_prompt(update_context())
             continue
 
         rounds_since_todo = 0 if used_todo else rounds_since_todo + 1

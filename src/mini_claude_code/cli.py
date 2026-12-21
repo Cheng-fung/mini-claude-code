@@ -6,8 +6,29 @@ import threading
 import time
 from typing import Any
 
-from mini_claude_code.team import BUS
-from mini_claude_code.mcp import close_all_mcp_clients
+from mini_claude_code.config import FALLBACK_MODEL, MODEL, WORKDIR
+from mini_claude_code.context import CONTEXT_LIMIT, estimate_size
+from mini_claude_code.mcp import (
+    close_all_mcp_clients,
+    list_configured_mcp_servers,
+    list_connected_mcp_servers,
+)
+from mini_claude_code.tasks import (
+    TaskStatus,
+    has_cron_queue,
+    list_cron_jobs,
+    list_tasks,
+    start_cron_scheduler,
+)
+from mini_claude_code.team import BUS, list_active_teammates
+from mini_claude_code.tools.registry import assemble_tool_pool
+
+from prompt_toolkit import PromptSession
+from prompt_toolkit.formatted_text import ANSI
+from prompt_toolkit.patch_stdout import patch_stdout
+
+from mini_claude_code.loop import agent_loop, update_context
+from mini_claude_code.safety import HookEvent, trigger_hooks
 
 try:
     import readline
@@ -19,32 +40,67 @@ try:
 except ImportError:
     pass
 
-from prompt_toolkit import PromptSession
-from prompt_toolkit.formatted_text import ANSI
-from prompt_toolkit.patch_stdout import patch_stdout
-
-from mini_claude_code.loop import agent_loop, update_context
-from mini_claude_code.safety import HookEvent, trigger_hooks
-from mini_claude_code.tasks import has_cron_queue, start_cron_scheduler
-
 agent_lock = threading.Lock()
 
 
-def _print_turn_assistant_text(messages: list[dict[str, Any]], turn_start: int) -> None:
-    turn_messages = messages[turn_start:] if turn_start < len(messages) else messages[-1:]
+def _print_stream_chunk(chunk: str) -> None:
+    print(chunk, end="", flush=True)
 
-    for msg in turn_messages:
-        if msg.get("role") != "assistant":
-            continue
-        response_content = msg["content"]
-        if isinstance(response_content, list):
-            for block in response_content:
-                if isinstance(block, dict) and block.get("type") == "text":
-                    print(block.get("text", ""))
-                elif getattr(block, "type", None) == "text":
-                    print(getattr(block, "text", ""))
-        elif isinstance(response_content, str):
-            print(response_content)
+
+def _print_status(history: list[dict[str, Any]]) -> None:
+    tools, _ = assemble_tool_pool()
+    tasks = list_tasks()
+    pending = 0
+    in_progress = 0
+    completed = 0
+    configured_mcp = list_configured_mcp_servers()
+    connected_mcp = list_connected_mcp_servers()
+    teammates = list_active_teammates()
+    crons = list_cron_jobs()
+    ctx_size = estimate_size(history)
+
+    for t in tasks:
+        match t.status:
+            case TaskStatus.PENDING:
+                pending += 1
+            case TaskStatus.IN_PROGRESS:
+                in_progress += 1
+            case TaskStatus.COMPLETED:
+                completed += 1
+
+    model_info = f"{MODEL} (fallback: {FALLBACK_MODEL})" if FALLBACK_MODEL else MODEL
+    print("\033[36m── mini-claude-code status ──\033[0m")
+    print(f"  Workspace : {WORKDIR}")
+    print(f"  Model     : {model_info}")
+    print(f"  Tools     : {len(tools)} loaded")
+    print(
+        f"  MCP       : configured={configured_mcp or 'none'}, "
+        f"connected={connected_mcp or 'none'}"
+    )
+    print(f"  Teammates : {teammates or 'none'}")
+    print(
+        f"  Tasks     : {len(tasks)} total "
+        f"({pending} pending, {in_progress} in_progress, {completed} completed)"
+    )
+    print(f"  Crons     : {len(crons)} scheduled")
+    print(f"  Context   : {len(history)} msgs (~{ctx_size}/{CONTEXT_LIMIT} chars)")
+
+
+def _handle_local_command(cmd: str, history: list[dict[str, Any]]) -> bool:
+    lower = cmd.lower()
+    if lower == "/help":
+        print("Local commands: /status, /clear, /help | Quit: q or exit")
+        return True
+    if lower == "/status":
+        with agent_lock:
+            _print_status(history)
+        return True
+    if lower == "/clear":
+        with agent_lock:
+            history.clear()
+        print("\033[90m[cli] conversation history cleared\033[0m")
+        return True
+    return False
 
 
 def run_agent_turn_locked(history: list[dict[str, Any]], user_query: str | None = None) -> None:
@@ -53,8 +109,7 @@ def run_agent_turn_locked(history: list[dict[str, Any]], user_query: str | None 
         trigger_hooks(HookEvent.USER_PROMPT_SUBMIT, user_query)
         history.append({"role": "user", "content": user_query})
     context = update_context()
-    agent_loop(history, context)
-    _print_turn_assistant_text(history, turn_start)
+    agent_loop(history, context, on_text=_print_stream_chunk)
     print()
 
 
@@ -83,6 +138,9 @@ def main():
     start_cron_scheduler()
     session = PromptSession()
     threading.Thread(target=queue_processor_loop, args=(history,), daemon=True).start()
+
+    print(f"\033[36mmini-claude-code ready\033[0m | model={MODEL} | cwd={WORKDIR}")
+    print("\033[90mType /help for local commands, q or exit to quit.\033[0m")
     print("\033[35m[queue processor] started\033[0m")
 
     try:
@@ -93,13 +151,17 @@ def main():
                 except EOFError, KeyboardInterrupt:
                     break
 
-                if not user_input.strip():
+                stripped = user_input.strip()
+                if not stripped:
                     continue
 
-                if user_input.strip().lower() in ("exit", "q"):
+                if stripped.lower() in ("exit", "q"):
                     break
 
+                if _handle_local_command(stripped, history):
+                    continue
+
                 with agent_lock:
-                    run_agent_turn_locked(history, user_input)
+                    run_agent_turn_locked(history, stripped)
     finally:
         close_all_mcp_clients()

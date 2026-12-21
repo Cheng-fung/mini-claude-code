@@ -24,16 +24,21 @@ READ_TOOL = {
             "limit": {
                 "type": "integer",
             },
+            "offset": {
+                "type": "integer",
+            },
         },
         "required": ["path"],
     },
 }
 
 
-def run_read(path: str, limit: int | None = None, cwd: Path | None = None) -> str:
+def run_read(path: str, limit: int | None = None, offset: int = 0, cwd: Path | None = None) -> str:
     try:
         lines = safe_path(path, cwd).read_text(encoding="utf-8", errors="replace").splitlines()
-        if limit and limit < len(lines):
+        start = max(0, int(offset or 0))
+        lines = lines[start:]
+        if limit is not None and limit < len(lines):
             lines = lines[:limit] + [f"{len(lines) - limit} more lines"]
         return "\n".join(lines)
     except Exception as e:  # noqa: BLE001
@@ -116,11 +121,12 @@ GLOB_TOOL = {
 }
 
 
-def run_glob(pattern: str) -> str:
+def run_glob(pattern: str, cwd: Path | None = None) -> str:
     try:
+        base = (cwd or WORKDIR).resolve()
         results: list[str] = []
-        for match in glob_module.glob(pattern, root_dir=WORKDIR, recursive=True):
-            if not (WORKDIR / match).resolve().is_relative_to(WORKDIR):
+        for match in glob_module.glob(pattern, root_dir=base, recursive=True):
+            if not (base / match).resolve().is_relative_to(base):
                 continue
             results.append(match)
         return "\n".join(results) if results else "(no matches)"

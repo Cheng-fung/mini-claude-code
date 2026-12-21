@@ -17,6 +17,7 @@ from mini_claude_code.team.worker import (
     TEAM_TOOLS,
     active_teammates,
     spawn_teammate_thread,
+    list_active_teammates
 )
 from mini_claude_code.team.worktree import (
     WORKTREE_TOOL_HANDLERS,
@@ -51,4 +52,5 @@ __all__ = [
     "spawn_teammate_thread",
     "submit_plan",
     "validate_worktree_name",
+    "list_active_teammates"
 ]

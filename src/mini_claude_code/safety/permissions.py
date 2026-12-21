@@ -39,11 +39,30 @@ PERMISSION_RULES: list[PermissionRule] = [
     },
 ]
 
+MCP_DESTRUCTIVE_KEYWORDS = (
+    "delete",
+    "remove",
+    "drop",
+    "deploy",
+    "trigger",
+    "write",
+    "edit",
+    "move",
+    "exec",
+    "push",
+    "destroy",
+)
+
 
 def check_rules(tool_name: str, args: dict[str, Any]) -> str | None:
     for rule in PERMISSION_RULES:
         if tool_name in rule["tools"] and rule["check"](args):
             return rule["message"]
+
+    if tool_name.startswith("mcp__"):
+        lower_name = tool_name.lower()
+        if any(kw in lower_name for kw in MCP_DESTRUCTIVE_KEYWORDS):
+            return f"Potentially destructive MCP tool: {tool_name}"
     return None
 
 

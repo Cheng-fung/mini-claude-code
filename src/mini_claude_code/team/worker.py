@@ -22,7 +22,18 @@ from mini_claude_code.tasks import (
 )
 from mini_claude_code.team.bus import BUS
 from mini_claude_code.team.protocols import SUBMIT_PLAN_TOOL, consume_lead_inbox, submit_plan
-from mini_claude_code.tools import BASH_TOOL, READ_TOOL, WRITE_TOOL, run_bash, run_read, run_write
+from mini_claude_code.tools import (
+    BASH_TOOL,
+    EDIT_TOOL,
+    GLOB_TOOL,
+    READ_TOOL,
+    WRITE_TOOL,
+    run_bash,
+    run_edit,
+    run_glob,
+    run_read,
+    run_write,
+)
 
 active_teammates: dict[str, bool] = {}
 _team_lock = threading.Lock()
@@ -51,6 +62,8 @@ _SUB_TOOLS = [
     BASH_TOOL,
     WRITE_TOOL,
     READ_TOOL,
+    EDIT_TOOL,
+    GLOB_TOOL,
     SEND_MESSAGE_TOOL,
     SUBMIT_PLAN_TOOL,
     LIST_TASKS_TOOL,
@@ -94,7 +107,10 @@ def _inject_text(messages: list[dict[str, Any]], text: str) -> None:
 
 
 def _process_teammate_inbox(
-    name: str, inbox: list[dict[str, Any]], messages: list[dict[str, Any]]
+        name: str,
+        inbox: list[dict[str, Any]],
+        messages: list[dict[str, Any]],
+        protocol_ctx: dict[str, str | None] | None = None
 ) -> tuple[bool, bool]:
     non_protocol = []
     has_new_input = False
@@ -112,6 +128,11 @@ def _process_teammate_inbox(
             print(f"  \033[35m[protocol] {name} approved shutdown ({req_id})\033[0m")
             return True, False
         elif msg.get("type") == "plan_approval_response":
+            req_id = meta.get("request_id")
+            if protocol_ctx is not None:
+                waiting = protocol_ctx.get("waiting_plan")
+                if waiting is not None and (not req_id or req_id == waiting):
+                    protocol_ctx["waiting_plan"] = None
             approve = meta.get("approve", False)
             _inject_text(
                 messages,
@@ -142,15 +163,35 @@ def _ensure_identity(messages: list[dict[str, Any]], name: str, role: str) -> No
         messages.insert(0, {"role": "user", "content": identity_text})
 
 
+def _wait_for_plan_approval(name: str, messages: list[dict[str, Any]], protocol_ctx: dict[str, str | None]) -> bool:
+    while protocol_ctx["waiting_plan"]:
+        time.sleep(IDLE_POLL_INTERVAL)
+        inbox = BUS.read_inbox(name)
+        if not inbox:
+            continue
+        should_stop, _ = _process_teammate_inbox(
+            name=name, inbox=inbox, messages=messages, protocol_ctx=protocol_ctx
+        )
+        if should_stop:
+            return True
+    return False
+
+
+def list_active_teammates() -> list[str]:
+    with _team_lock:
+        return sorted(active_teammates.keys())
+
+
 def idle_poll(
-    name: str, messages: list[dict[str, Any]], wt_ctx: dict[str, Path | None]
+        name: str, messages: list[dict[str, Any]], wt_ctx: dict[str, Path | None],
+        protocol_ctx: dict[str, str | None] | None = None
 ) -> Literal["work", "shutdown", "timeout"]:
     for _ in range(max(1, int(IDLE_TIMEOUT // IDLE_POLL_INTERVAL))):
         time.sleep(IDLE_POLL_INTERVAL)
         inbox = BUS.read_inbox(name)
         if inbox:
             should_stop, has_new_input = _process_teammate_inbox(
-                name=name, inbox=inbox, messages=messages
+                name=name, inbox=inbox, messages=messages, protocol_ctx=protocol_ctx
             )
             if should_stop:
                 return "shutdown"
@@ -207,17 +248,24 @@ def spawn_teammate_thread(name: str, role: str, prompt: str) -> str:
 
     def run():
         wt_ctx: dict[str, Path | None] = {"path": None}
+        protocol_ctx: dict[str, str | None] = {"waiting_plan": None}
         messages: list[dict[str, Any]] = [{"role": "user", "content": prompt}]
         reported_to_lead = False
 
         def _run_bash(command: str, run_in_background: bool = False) -> str:
             return run_bash(command, run_in_background=run_in_background, cwd=wt_ctx["path"])
 
-        def _run_read(path: str, limit: int | None = None) -> str:
-            return run_read(path, limit=limit, cwd=wt_ctx["path"])
+        def _run_read(path: str, limit: int | None = None, offset: int = 0) -> str:
+            return run_read(path, limit=limit, offset=offset, cwd=wt_ctx["path"])
 
         def _run_write(path: str, content: str) -> str:
             return run_write(path, content, cwd=wt_ctx["path"])
+
+        def _run_edit(path: str, old_text: str, new_text: str) -> str:
+            return run_edit(path, old_text, new_text, cwd=wt_ctx["path"])
+
+        def _run_glob(pattern: str) -> str:
+            return run_glob(pattern, cwd=wt_ctx["path"])
 
         def _run_send_message(to: str, content: str) -> str:
             nonlocal reported_to_lead
@@ -227,7 +275,9 @@ def spawn_teammate_thread(name: str, role: str, prompt: str) -> str:
             return "Sent"
 
         def _run_submit_plan(plan: str):
-            return submit_plan(name, plan)
+            req_id, result = submit_plan(name, plan)
+            protocol_ctx["waiting_plan"] = req_id
+            return result
 
         def _run_claim_task(task_id: str):
             result = run_claim_task(task_id, owner=name)
@@ -247,6 +297,8 @@ def spawn_teammate_thread(name: str, role: str, prompt: str) -> str:
             BASH_TOOL["name"]: _run_bash,
             READ_TOOL["name"]: _run_read,
             WRITE_TOOL["name"]: _run_write,
+            EDIT_TOOL["name"]: _run_edit,
+            GLOB_TOOL["name"]: _run_glob,
             SEND_MESSAGE_TOOL["name"]: _run_send_message,
             SUBMIT_PLAN_TOOL["name"]: _run_submit_plan,
             CLAIM_TASK_TOOL["name"]: _run_claim_task,
@@ -261,7 +313,7 @@ def spawn_teammate_thread(name: str, role: str, prompt: str) -> str:
                     inbox = BUS.read_inbox(name)
                     if inbox:
                         should_stop, _ = _process_teammate_inbox(
-                            name=name, inbox=inbox, messages=messages
+                            name=name, inbox=inbox, messages=messages, protocol_ctx=protocol_ctx
                         )
                         if should_stop:
                             should_shutdown = True
@@ -288,6 +340,17 @@ def spawn_teammate_thread(name: str, role: str, prompt: str) -> str:
 
                     results = []
                     for block in tool_calls:
+                        if protocol_ctx["waiting_plan"]:
+                            results.append({
+                                "type": "tool_result",
+                                "tool_use_id": block.id,
+                                "content": (
+                                    "Blocked: waiting for Lead approval on plan "
+                                    f"{protocol_ctx['waiting_plan']}."
+                                ),
+                            })
+                            continue
+
                         handler = sub_handlers.get(block.name)
                         try:
                             output = handler(**block.input) if handler else f"Unknown: {block.name}"
@@ -299,10 +362,15 @@ def spawn_teammate_thread(name: str, role: str, prompt: str) -> str:
 
                     messages.append({"role": "user", "content": results})
 
+                    if protocol_ctx["waiting_plan"]:
+                        if _wait_for_plan_approval(name, messages, protocol_ctx):
+                            should_shutdown = True
+                            break
+
                 if should_shutdown:
                     break
 
-                idle_result = idle_poll(name=name, messages=messages, wt_ctx=wt_ctx)
+                idle_result = idle_poll(name=name, messages=messages, wt_ctx=wt_ctx, protocol_ctx=protocol_ctx)
                 if idle_result in ("shutdown", "timeout"):
                     break
                 reported_to_lead = False

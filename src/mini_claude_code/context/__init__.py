@@ -4,6 +4,7 @@ from mini_claude_code.context.compaction import (
     compact_history,
     prepare_context,
     reactive_compact,
+    estimate_size
 )
 from mini_claude_code.context.memory import (
     consolidate_memories,
@@ -22,4 +23,5 @@ __all__ = [
     "prepare_context",
     "reactive_compact",
     "read_memory_index",
+    "estimate_size"
 ]

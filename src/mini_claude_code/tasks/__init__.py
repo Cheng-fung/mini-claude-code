@@ -37,6 +37,7 @@ from mini_claude_code.tasks.cron import (
     schedule_job,
     start_cron_scheduler,
     validate_cron,
+    list_cron_jobs
 )
 
 TASK_TOOLS = [CREATE_TASK_TOOL, LIST_TASKS_TOOL, GET_TASK_TOOL, CLAIM_TASK_TOOL, COMPLETE_TASK_TOOL]
@@ -82,4 +83,5 @@ __all__ = [
     "start_background_task",
     "start_cron_scheduler",
     "validate_cron",
+    "list_cron_jobs"
 ]
