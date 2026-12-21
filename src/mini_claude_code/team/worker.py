@@ -1,3 +1,12 @@
+"""
+职责：后台自主 Teammate 执行线程（WORK → IDLE → SHUTDOWN 生命周期）。
+
+核心机制：
+- 独立线程运行自己的 Agent 循环，支持收件箱消息、计划审批阻塞门控（waiting_plan）、任务板空闲自领
+- 认领绑定了 worktree 的任务后，线程局部 wt_ctx 自动把 bash/文件工具重定向到隔离的 Git Worktree 目录
+- 空闲超时或收到 Lead 的 shutdown_request 时优雅退出，并在 finally 中兜底回报最终结果
+"""
+
 import json
 import threading
 import time
@@ -164,6 +173,7 @@ def _ensure_identity(messages: list[dict[str, Any]], name: str, role: str) -> No
 
 
 def _wait_for_plan_approval(name: str, messages: list[dict[str, Any]], protocol_ctx: dict[str, str | None]) -> bool:
+    """真正阻塞等待 Lead 审批计划（不消耗工作轮次）；等待期间若收到关机指令则立即返回 True。"""
     while protocol_ctx["waiting_plan"]:
         time.sleep(IDLE_POLL_INTERVAL)
         inbox = BUS.read_inbox(name)
@@ -340,6 +350,7 @@ def spawn_teammate_thread(name: str, role: str, prompt: str) -> str:
 
                     results = []
                     for block in tool_calls:
+                        # 同轮若前序 tool_use 已触发计划审批门控，跳过执行后续工具但必须补齐配对 tool_result
                         if protocol_ctx["waiting_plan"]:
                             results.append({
                                 "type": "tool_result",

@@ -1,3 +1,12 @@
+"""
+职责：纯标准库实现的真实 MCP JSON-RPC 2.0 传输层（零额外依赖）。
+
+提供两种标准传输实现：
+- StdioTransport：拉起本地 MCP 子进程；Windows 下先用 shutil.which 解析 .CMD/.EXE，
+  用独立守护线程排空 stderr（防管道死锁）并按 JSON-RPC id 分发 stdout 响应（支持超时与崩溃秒唤醒）
+- HttpTransport：实现 MCP Streamable HTTP，支持 Mcp-Session-Id 会话保持与 JSON / SSE 实时流解析
+"""
+
 import json
 import os
 import queue
@@ -43,6 +52,7 @@ class StdioTransport(MCPTransport):
             cwd: str | None = None,
             default_timeout: float = 30.0,
     ) -> None:
+        # Windows 下 npx/uvx 实为 .CMD 脚本，Popen(shell=False) 必须先经 shutil.which 解析完整路径
         resolved = shutil.which(command)
         if not resolved:
             raise FileNotFoundError(f"MCP command not found: {command}")
@@ -167,6 +177,7 @@ class StdioTransport(MCPTransport):
             self._next_id += 1
             req_id = self._next_id
 
+        # 必须在写 stdin 前先注册等待队列，避免高速本地服务抢先回包导致竞态丢消息
         resp_q: queue.Queue[dict[str, Any]] = queue.Queue(maxsize=1)
         with self._pending_lock:
             self._pending[req_id] = resp_q
@@ -202,6 +213,7 @@ class StdioTransport(MCPTransport):
         if self._closed:
             return
         self._closed = True
+        # 按 MCP stdio 规范先关闭 stdin 发送 EOF 让子进程优雅退出，超时后再逐步升级 terminate / kill
         try:
             if self._proc.stdin and not self._proc.stdin.closed:
                 self._proc.stdin.close()
@@ -284,6 +296,7 @@ class HttpTransport(MCPTransport):
     @classmethod
     def _read_sse_stream(cls, resp: Any, expected_id: int) -> dict[str, Any]:
         data_lines: list[str] = []
+        # 边读 SSE 流边实时打印 progress/message 通知，直到匹配到对应 req_id 的最终 JSON-RPC 响应
         for raw_bytes in resp:
             line = raw_bytes.decode("utf-8", errors="replace").rstrip("\r\n")
             if line.startswith("data:"):

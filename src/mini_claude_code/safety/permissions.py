@@ -1,3 +1,9 @@
+"""
+职责：工具执行前的三道安全门（Deny List 硬拦截 → 规则/MCP 风险匹配 → 人工交互确认）。
+
+本身只提供无状态判定函数，通过 safety/hooks.py 中的 permission_hook 接入 PreToolUse 生命周期。
+"""
+
 from collections.abc import Callable
 from enum import StrEnum
 from typing import Any, TypedDict
@@ -5,6 +11,7 @@ from typing import Any, TypedDict
 from mini_claude_code.config import WORKDIR
 from mini_claude_code.tools import BASH_TOOL, EDIT_TOOL, WRITE_TOOL
 
+# 命中后无条件拒绝执行的高危命令黑名单（第一道硬门）
 DENY_LIST = ("rm -rf /", "sudo", "shutdown", "reboot", "mkfs", "dd if=", "> /dev/sda")
 
 
@@ -39,6 +46,7 @@ PERMISSION_RULES: list[PermissionRule] = [
     },
 ]
 
+# 命中以下关键字的 MCP 工具视为潜在破坏性操作，自动升级为人工确认（只读 MCP 工具静默放行）
 MCP_DESTRUCTIVE_KEYWORDS = (
     "delete",
     "remove",

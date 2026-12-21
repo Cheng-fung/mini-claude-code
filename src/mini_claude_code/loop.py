@@ -1,3 +1,13 @@
+"""
+职责：核心 Agent 主循环（ReAct Loop）。
+
+编排每一轮的完整生命周期：
+1. 注入外部异步事件（Cron 定时任务、Teammate 收件箱、后台命令通知）
+2. 检索相关跨会话记忆并在请求副本中临时注入（不污染持久历史）
+3. 执行四层上下文压缩，流式调用模型并走三路径错误恢复（重试 / 降级 / 响应式压缩 / max_tokens 升级）
+4. 按 PreToolUse Hook → 后台分派或同步执行 → PostToolUse Hook 顺序调度工具，每轮刷新动态工具池与系统提示词
+"""
+
 from typing import Any, Callable, cast
 
 from anthropic.types import Message, ToolUseBlock
@@ -104,6 +114,7 @@ def _call_model_stream(
         max_tokens: int,
         on_text: Callable[[str], None] | None = None,
 ) -> Message:
+    """流式调用模型：实时推送文本增量，流结束或异常中断时在 finally 中补齐换行。"""
     with client.messages.stream(
             model=state.current_model,
             system=system,
@@ -124,6 +135,7 @@ def _call_model_stream(
 
 
 def update_context() -> PromptContext:
+    """聚合当前工具池与活跃队友列表，生成用于组装系统提示词的上下文快照。"""
     tools, _ = assemble_tool_pool()
     enabled_tools = [t["name"] for t in tools]
     return build_context(enabled_tools, list_active_teammates())
@@ -152,6 +164,7 @@ def agent_loop(
 
     _inject_notifications_to_last_user(messages)
 
+    # 只在“发给模型的请求副本”里临时前置相关记忆，避免记忆文本随对话累积重复落入历史
     memories_content = load_memories(messages)
     memory_msg = (
         messages[-1]
@@ -252,6 +265,7 @@ def agent_loop(
             print("  \033[31m[max_tokens] recovery limit reached\033[0m")
             return
 
+        # 模型请求继续或完成单轮后，复位 max_tokens 升级状态，避免后续普通轮次长期占用高上限
         max_tokens = DEFAULT_MAX_TOKENS
         state.has_escalated = False
 
@@ -277,6 +291,7 @@ def agent_loop(
         for block in tool_calls:
             print(f"\033[33m> {block.name}\033[0m")
 
+            # compact 会就地重写 messages，必须中断当前工具批并立即刷新系统提示词后进入下一轮
             if block.name == COMPACT_TOOL["name"]:
                 focus = block.input.get("focus", None)
                 messages[:] = compact_history(
@@ -311,6 +326,7 @@ def agent_loop(
 
             results.append({"type": "tool_result", "tool_use_id": block.id, "content": output})
             trigger_hooks(HookEvent.POST_TOOL_USE, block, output)
+            # 连续 3 轮工具调用未更新 todo 时，向模型追加轻量催促提醒
             if not used_todo and block.name == TODO_TOOL["name"]:
                 used_todo = True
 

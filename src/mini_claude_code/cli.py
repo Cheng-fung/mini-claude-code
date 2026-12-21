@@ -1,5 +1,10 @@
 """
-职责：交互式命令行
+职责：交互式命令行入口（REPL）。
+
+负责：
+- 使用 prompt_toolkit + patch_stdout 保证后台线程日志不会打断用户输入行
+- 通过 agent_lock 互斥协调用户交互与后台 queue_processor_loop（Cron / Teammate 收件箱自动投递）
+- 处理零 Token 本地斜杠命令（/status、/clear、/help）以及退出时的 MCP 资源清理
 """
 
 import threading
@@ -114,10 +119,12 @@ def run_agent_turn_locked(history: list[dict[str, Any]], user_query: str | None 
 
 
 def queue_processor_loop(history: list[dict[str, Any]]) -> None:
+    """后台空闲队列处理器：主线程未占锁时，自动将到期 Cron 或 Lead 收件箱消息投递给 Agent。"""
     while True:
         time.sleep(0.2)
         if not has_cron_queue() and not BUS.has_inbox('lead'):
             continue
+        # 非阻塞抢锁：用户正在对话时让出，待空闲后再触发自动回合
         if not agent_lock.acquire(blocking=False):
             continue
         try:

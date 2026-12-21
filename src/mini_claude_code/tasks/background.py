@@ -1,3 +1,10 @@
+"""
+职责：后台异步命令执行器与完成通知注入。
+
+针对安装、构建、测试等耗时命令（显式 run_in_background=true 或命中慢命令正则），
+在守护线程中异步执行并立即释放主循环；完成后打包为 <task_notification> 注入下一轮用户消息。
+"""
+
 import threading
 import re
 from collections.abc import Callable
@@ -30,6 +37,7 @@ def is_slow_operation(tool_name: str, tool_input: dict[str, Any]) -> bool:
 
 
 def should_run_background(tool_name: str, tool_input: dict[str, Any]) -> bool:
+    """优先尊重模型显式传入的 run_in_background 布尔值，未指定时回退到慢命令特征匹配。"""
     if "run_in_background" in tool_input and tool_input["run_in_background"] is not None:
         return bool(tool_input.get("run_in_background"))
     return is_slow_operation(tool_name, tool_input)

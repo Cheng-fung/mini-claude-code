@@ -1,3 +1,10 @@
+"""
+职责：基于本地 JSONL 文件的跨 Agent 消息总线（.mailboxes/{agent}.jsonl）。
+
+每个 Agent 独占一个邮箱文件，send 追加写、read_inbox 一次性读空并删除文件，
+由内部 _lock 保证多线程收发原子性，解耦 Lead 与各个后台 Teammate。
+"""
+
 import json
 import threading
 import time

@@ -1,5 +1,10 @@
 """
-职责：提供系统提示词
+职责：系统提示词动态组装与确定性缓存。
+
+设计要点：
+- 静态前缀（身份、环境、工作目录、各能力段落）固定排在前面，动态状态（skills / memory / mcp / teammates）
+  统一追加在末尾，最大化命中底层 LLM 的 Prompt Prefix Cache。
+- 本模块刻意不导入 team 或 tools.registry，活跃队友与启用工具列表由上层 loop.py 注入，杜绝循环依赖。
 """
 
 import json
@@ -87,6 +92,7 @@ def build_context(enabled_tools: list[str], active_teammates: list[str] | None =
 
 
 def _collect_sections(context: PromptContext) -> list[tuple[str, str]]:
+    """按“稳定静态前缀 → 易变动态尾部”的顺序收集提示词段落。"""
     sections = [
         ("identity", PROMPT_SECTIONS["identity"]),
         ("environment", PROMPT_SECTIONS["environment"]),
@@ -154,6 +160,7 @@ _last_prompt: str | None = None
 
 
 def get_system_prompt(context: PromptContext) -> str:
+    """对 context 做排序序列化作为缓存键，上下文未变化时直接复用上次组装结果。"""
     global _last_context_key, _last_prompt
     key = json.dumps(context, sort_keys=True, ensure_ascii=False, default=str)
     if key == _last_context_key and _last_prompt is not None:

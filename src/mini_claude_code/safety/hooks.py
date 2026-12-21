@@ -1,3 +1,10 @@
+"""
+职责：四事件生命周期 Hook 系统（UserPromptSubmit / PreToolUse / PostToolUse / Stop）。
+
+将权限校验、调用日志、超大输出告警与会话统计解耦在工具实现之外；
+PreToolUse 返回非 None 字符串即阻断该次工具执行，Stop 返回非 None 字符串可强制 Agent 继续回合。
+"""
+
 from collections.abc import Callable
 from enum import StrEnum
 from typing import Any
@@ -24,6 +31,7 @@ def register_hook(event: HookEvent, callback: Callable[..., str | None]) -> None
 
 
 def trigger_hooks(event: HookEvent, *args: Any) -> str | None:
+    """按注册顺序执行回调；任意回调返回非 None 结果时立即短路返回（用于拦截或强制续跑）。"""
     callbacks = HOOKS.get(event, [])
     for callback in callbacks:
         result = callback(*args)

@@ -1,3 +1,12 @@
+"""
+职责：三路径错误恢复与指数退避重试。
+
+对应三类故障恢复路径：
+1. 限流/过载（429 / 529）：指数退避 + 随机抖动重试；连续 529 达到阈值时自动切换 FALLBACK_MODEL
+2. 上下文超限（prompt too long）：配合 loop.py 触发 reactive_compact 急救压缩
+3. 输出截断（max_tokens）：配合 loop.py 先升级输出上限，再发送 CONTINUATION_PROMPT 续写
+"""
+
 import random
 import time
 from collections.abc import Callable
@@ -25,6 +34,7 @@ class RecoveryState:
 
 
 def retry_delay(attempt: int, retry_after: float | None = None) -> float:
+    """计算指数退避等待秒数（上限 32s，附加 0~25% 随机抖动避免重试雪崩）。"""
     if retry_after is not None:
         return retry_after
     base = min(BASE_DELAY_MS * (2**attempt), 32000) / 1000
@@ -33,6 +43,7 @@ def retry_delay(attempt: int, retry_after: float | None = None) -> float:
 
 
 def with_retry[T](fn: Callable[[], T], state: RecoveryState) -> T:
+    """包装单次模型调用：仅拦截可恢复的 429 / 529 异常，其余异常直接上抛给主循环分类处理。"""
     for attempt in range(MAX_RETRIES):
         try:
             result = fn()

@@ -1,3 +1,13 @@
+"""
+职责：四层上下文压缩管线（Context Compaction Pipeline）。
+
+按成本由低到高依次压缩，尽量推迟昂贵的 LLM 全量摘要：
+- L3 tool_result_budget：超大单条工具输出落盘到 .task_outputs/tool-results/，仅留文件路径与预览
+- L1 snip_compact：消息数超限时裁剪中间历史，严格维护 tool_use / tool_result 成对及 user/assistant 交替
+- L2 micro_compact：仅保留最近 KEEP_RECENT 条 tool_result 原文，更早结果替换为轻量占位符
+- L4 compact_history / reactive_compact：超阈值或触发 prompt too long 时先存 transcript 再由 LLM 摘要
+"""
+
 import json
 import time
 from pathlib import Path
@@ -112,6 +122,7 @@ def _append_user_notice(msg: dict[str, Any], notice: str) -> dict[str, Any]:
 
 
 def snip_compact(messages: list[dict[str, Any]], max_messages: int = 50) -> list[dict[str, Any]]:
+    """裁剪过长历史中的中间片段，同时保护 tool_use/tool_result 配对不被拦腰切断。"""
     if len(messages) <= max_messages:
         return messages
 
@@ -241,6 +252,7 @@ def reactive_compact(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def prepare_context(messages: list[dict[str, Any]]) -> None:
+    """每次模型调用前的标准压缩入口：依次执行 L3 → L1 → L2，超阈值时再触发 L4 全量摘要。"""
     messages[:] = tool_result_budget(messages)  # L3
     messages[:] = snip_compact(messages)  # L1
     messages[:] = micro_compact(messages)  # L2

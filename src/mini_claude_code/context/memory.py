@@ -1,3 +1,12 @@
+"""
+职责：跨会话持久化记忆系统（.memory/ + MEMORY.md 索引）。
+
+全生命周期分为三步：
+1. 召回（select_relevant_memories / load_memories）：每轮开始用模型（失败时降级关键词）筛选相关记忆
+2. 提取（extract_memories）：对话结束时提炼新的用户偏好、约束或项目事实写入独立 Markdown 文件
+3. 整理（consolidate_memories）：记忆条数超过阈值时合并去重、清理过时条目并重建索引
+"""
+
 import json
 import re
 import time
@@ -187,6 +196,7 @@ def select_relevant_memories(messages: list[dict[str, Any]], max_items: int = 5)
     except Exception:  # noqa: BLE001, S110
         pass
 
+    # LLM 筛选失败或网络异常时降级为简单关键词匹配，避免阻断主循环
     keywords = [w for w in recent.lower().split() if len(w) > 3]
     selected: list[str] = []
     for f in files:
@@ -317,6 +327,7 @@ def consolidate_memories() -> None:
         if not valid_items:
             return
 
+        # 全部校验通过后才替换磁盘上的旧记忆文件，避免解析失败导致记忆丢失
         for path in MEMORY_DIR.glob("*.md"):
             if path.stem == "MEMORY":
                 continue

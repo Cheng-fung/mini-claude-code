@@ -1,3 +1,10 @@
+"""
+职责：主 Agent 统一工具注册表与动态工具池组装。
+
+所有内置工具在此汇总为 TOOLS / TOOL_HANDLERS（compact 由 loop.py 直接接管，不进 TOOL_HANDLERS）；
+assemble_tool_pool() 每次调用都会动态合并已连接 MCP 服务的最新工具，实现热插拔发现。
+"""
+
 from collections.abc import Callable
 from typing import Any
 
@@ -71,5 +78,6 @@ TOOL_HANDLERS: dict[str, Callable[..., str]] = {
 
 
 def assemble_tool_pool() -> tuple[list[dict[str, Any]], dict[str, Callable[..., str]]]:
+    """合并静态内置工具与当前已连接 MCP 服务的动态工具及其派发函数。"""
     mcp_tools, mcp_handlers = get_mcp_tools_and_handlers()
     return [*TOOLS, *mcp_tools], {**TOOL_HANDLERS, **mcp_handlers}

@@ -1,3 +1,10 @@
+"""
+职责：多 Agent 请求-响应协议状态机（关机审批 shutdown / 计划审批 plan_approval）。
+
+通过唯一 request_id 关联异步请求与响应，维护 PENDING → APPROVED/REJECTED 状态流转，
+并在 Lead 消费收件箱时自动路由协议响应消息；内置 TTL 与上限淘汰防止长时间运行内存增长。
+"""
+
 import random
 import threading
 import time

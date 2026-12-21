@@ -1,3 +1,11 @@
+"""
+职责：MCP 协议客户端、.mcp.json 配置加载与动态工具封装。
+
+负责执行标准 MCP 握手（initialize → notifications/initialized → 分页 tools/list）、
+tools/call 结果格式化、按 mcp__{server}__{tool} 规则归一化命名并转为 Anthropic input_schema，
+以及通过 atexit 兜底在进程退出时关闭所有 MCP 连接与子进程。
+"""
+
 import atexit
 import json
 import re
@@ -18,6 +26,7 @@ class MCPClient:
         self.server_info: dict[str, Any] = {}
 
     def connect(self) -> None:
+        """执行标准 MCP 三步握手并拉取服务端工具清单。"""
         init_result = self.transport.send_request(
             "initialize",
             {
@@ -195,6 +204,7 @@ def _make_mcp_handler(mcp_client: MCPClient, tool_name: str) -> Callable[..., st
 
 
 def get_mcp_tools_and_handlers() -> tuple[list[dict[str, Any]], dict[str, Callable[..., str]]]:
+    """将全部已连接 MCP 服务的工具转为 Anthropic 工具定义（input_schema）及闭包派发函数。"""
     tools: list[dict[str, Any]] = []
     handlers: dict[str, Callable[..., str]] = {}
     for server_name, mcp_client in mcp_clients.items():

@@ -1,3 +1,10 @@
+"""
+职责：文件持久化 DAG 任务板（.tasks/task_*.json）。
+
+支持显式前置依赖（blocked_by）、所有权认领（owner）与 Git Worktree 绑定（worktree）；
+所有状态变更均在 _task_lock 保护下原子读写，防止多 Teammate 并发抢领同一任务。
+"""
+
 import json
 import random
 import threading
@@ -92,6 +99,7 @@ def can_start(task_id: str) -> bool:
 
 
 def claim_task(task_id: str, owner: str = "agent") -> str:
+    """线程安全地认领处于 pending 且全部前置依赖已完成的任务。"""
     with _task_lock:
         task = load_task(task_id)
 
@@ -144,6 +152,7 @@ def complete_task(task_id: str) -> str:
 
 
 def scan_unclaimed_tasks() -> list[Task]:
+    """扫描所有待办、无人认领且依赖全部解除的任务，供 Teammate 空闲自领。"""
     with _task_lock:
         tasks = list_tasks()
         return [

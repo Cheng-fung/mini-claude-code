@@ -1,3 +1,7 @@
+"""
+职责：会话级轻量任务规划工具（todo_write），配合 loop.py 的 3 轮未更新催促机制保持执行节奏。
+"""
+
 import ast
 import json
 from enum import StrEnum
@@ -39,6 +43,7 @@ class TodoItem(TypedDict):
 
 
 def _normalize_todos(todos: Any) -> tuple[list[TodoItem] | None, str | None]:
+    """容错解析模型可能传入的 JSON/Python 字面量字符串形式 todos，并校验每项字段与状态枚举。"""
     if isinstance(todos, str):
         try:
             todos = json.loads(todos)

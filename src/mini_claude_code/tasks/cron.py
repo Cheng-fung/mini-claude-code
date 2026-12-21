@@ -1,3 +1,10 @@
+"""
+职责：5 字段 Cron 定时调度器（minute hour dom month dow）与持久化存储。
+
+后台守护线程每秒检查到期任务并写入内存 cron_queue（同一分钟内每条任务仅触发一次）；
+由主循环或 CLI 的 queue_processor_loop 消费并作为 [Scheduled] 消息注入对话。
+"""
+
 import json
 import random
 import threading
@@ -116,6 +123,7 @@ def validate_cron(cron_expr: str) -> str | None:
 
 
 def _save_durable_jobs_locked() -> None:
+    """仅在已持有 cron_lock 时调用（非重入锁），将 durable=True 的定时任务落盘。"""
     durable = [asdict(j) for j in scheduled_jobs.values() if j.durable]
     CRON_STORE_PATH.write_text(json.dumps(durable, indent=2, ensure_ascii=False), encoding="utf-8")
 
@@ -185,6 +193,7 @@ def cron_scheduler_loop() -> None:
         minute_marker = now.strftime("%Y-%m-%d %H:%M")
         with cron_lock:
             dirty_durable = False
+            # 遍历 values() 快照，避免 one-shot 任务触发后 pop() 导致字典迭代抛出 RuntimeError
             for job in list(scheduled_jobs.values()):
                 try:
                     if not cron_matches(job.cron, now):

@@ -1,3 +1,7 @@
+"""
+职责：Shell 命令执行工具（bash），支持自定义 cwd（用于 Git Worktree 隔离）与编码兼容解码。
+"""
+
 import locale
 import subprocess
 from pathlib import Path
@@ -22,6 +26,7 @@ BASH_TOOL: dict = {
 
 
 def _decode_output(data: bytes) -> str:
+    """优先按 UTF-8 解码，Windows 下 cmd.exe 输出非 UTF-8 字节时自动回退系统本地编码（如 GBK）。"""
     try:
         return data.decode("utf-8")
     except UnicodeDecodeError:

@@ -1,3 +1,10 @@
+"""
+职责：工作区沙箱内的文件系统工具（read_file / write_file / edit_file / glob）。
+
+所有路径操作均经由 safe_path() 校验必须位于 base（默认 WORKDIR 或 Teammate 的 worktree 目录）之内，
+防止路径穿越访问工作区之外的敏感文件。
+"""
+
 import glob as glob_module
 from pathlib import Path
 
@@ -5,6 +12,7 @@ from mini_claude_code.config import WORKDIR
 
 
 def safe_path(p: str, cwd: Path | None = None) -> Path:
+    """将相对路径解析到 base（cwd 或 WORKDIR）下，并强制校验不得逃逸出根目录。"""
     base = (cwd or WORKDIR).resolve()
     path = (base / p).resolve()
     if not path.is_relative_to(base):

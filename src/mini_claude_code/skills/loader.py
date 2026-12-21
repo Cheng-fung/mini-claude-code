@@ -1,3 +1,10 @@
+"""
+职责：两级按需技能加载器（Skills Loader）。
+
+- Level 1（常驻轻量目录）：启动时仅扫描 skills/*/SKILL.md 的 YAML Frontmatter 名称与简介，注入系统提示词
+- Level 2（按需全文加载）：模型仅在确实需要某技能时调用 load_skill(name) 拉取完整指令，节省上下文 Token
+"""
+
 from typing import Any, TypedDict
 
 import yaml

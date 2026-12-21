@@ -1,3 +1,10 @@
+"""
+职责：隔离上下文的子 Agent 执行器（task 工具）。
+
+子 Agent 拥有独立的 messages 历史与精简工具集（仅含 bash/文件工具，不含 task 防止无限递归），
+仍受全局 PreToolUse / PostToolUse Hook 约束，执行完毕后只把最终文本结论返回主会话，避免污染主上下文。
+"""
+
 from collections.abc import Callable
 from typing import Any
 
@@ -19,6 +26,7 @@ from mini_claude_code.tools import (
     run_write,
 )
 
+# 子 Agent 仅暴露基础读写与 shell 工具，刻意剔除 task/team/mcp 等编排工具以防递归膨胀
 SUB_TOOLS = [BASH_TOOL, EDIT_TOOL, GLOB_TOOL, READ_TOOL, WRITE_TOOL]
 
 SUB_HANDLERS: dict[str, Callable[..., str]] = {

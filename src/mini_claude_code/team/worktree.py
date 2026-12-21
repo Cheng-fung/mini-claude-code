@@ -1,3 +1,10 @@
+"""
+职责：Git Worktree 隔离开发管理（.worktrees/<name> + wt/<name> 分支）。
+
+支持将独立工作树绑定到任务板 task_id，删除前自动检查未提交改动与未合并提交防止误删代码，
+所有创建/保留/删除事件都会通过 _wt_lock 串行追加到 .worktrees/events.jsonl 审计日志。
+"""
+
 import json
 import re
 import subprocess
@@ -89,6 +96,7 @@ def create_worktree(name: str, task_id: str = "") -> str:
 
 
 def _count_worktree_changes(name: str, path: Path) -> tuple[int, int]:
+    """统计工作树未提交文件数与领先主分支 HEAD 的未合并提交数；任一检查失败返回 (-1, -1) 拒绝误删。"""
     try:
         ok1, out1 = run_git(["status", "--porcelain"], cwd=path)
         if not ok1:
